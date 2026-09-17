@@ -1,2 +1,6 @@
 /target
 /docs
+
+# Local agent guidance; project source and tests remain version-controlled.
+/AGENTS.md
+/CLAUDE.md

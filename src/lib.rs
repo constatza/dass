@@ -1,0 +1,10 @@
+//! `dass` collects related scientific data files (CSV, delimited TXT, NPY,
+//! HDF5) that are scattered across a source tree into a single, deterministic
+//! HDF5 dataset. Files are matched to each other by a typed logical identity
+//! (e.g. subject + session), validated individually, and only then ordered
+//! and written — never sorted or joined by filesystem enumeration order.
+//! Writing is incremental and bounded: only a limited batch of source files
+//! is held in memory at once, and the full output is never materialized in
+//! memory, only on disk.
+
+pub mod domain;
