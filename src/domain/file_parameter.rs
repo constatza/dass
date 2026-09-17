@@ -53,12 +53,20 @@ pub fn normalize_file_parameter(
 ) -> Result<FileParameterValue, Diagnostic> {
     match declared_type {
         DeclaredFileParameterType::Unsigned => {
-            parse_numeric_parameter(raw, FileParameterValue::Unsigned, "unsigned integer")
+            parse_numeric_parameter(
+                raw,
+                FileParameterValue::Unsigned,
+                "unsigned integer",
+            )
         }
-        DeclaredFileParameterType::Signed => {
-            parse_numeric_parameter(raw, FileParameterValue::Signed, "signed integer")
+        DeclaredFileParameterType::Signed => parse_numeric_parameter(
+            raw,
+            FileParameterValue::Signed,
+            "signed integer",
+        ),
+        DeclaredFileParameterType::Str => {
+            Ok(FileParameterValue::Str(raw.to_string()))
         }
-        DeclaredFileParameterType::Str => Ok(FileParameterValue::Str(raw.to_string())),
     }
 }
 
@@ -74,10 +82,12 @@ fn parse_numeric_parameter<T>(
 where
     T: std::str::FromStr,
 {
-    raw.parse::<T>().map(ctor).map_err(|_| Diagnostic {
-        code: DiagnosticCode::NormalizationFailed,
-        message: format!("{raw:?} is not a valid {type_name}"),
-    })
+    raw.parse::<T>()
+        .map(ctor)
+        .map_err(|_| Diagnostic {
+            code: DiagnosticCode::NormalizationFailed,
+            message: format!("{raw:?} is not a valid {type_name}"),
+        })
 }
 
 #[cfg(test)]
@@ -94,8 +104,14 @@ mod tests {
         // Numeric normalization strips leading zeros, so "01" and "1" must
         // match as the same identity when the field is declared numeric.
         assert_eq!(
-            normalize_file_parameter("01", DeclaredFileParameterType::Unsigned),
-            normalize_file_parameter("1", DeclaredFileParameterType::Unsigned)
+            normalize_file_parameter(
+                "01",
+                DeclaredFileParameterType::Unsigned
+            ),
+            normalize_file_parameter(
+                "1",
+                DeclaredFileParameterType::Unsigned
+            )
         );
     }
 
@@ -104,24 +120,48 @@ mod tests {
         // Same two raw values, but declared as text this time — string
         // normalization must NOT strip the leading zero, so they stay distinct.
         assert_ne!(
-            normalize_file_parameter("01", DeclaredFileParameterType::Str),
-            normalize_file_parameter("1", DeclaredFileParameterType::Str)
+            normalize_file_parameter(
+                "01",
+                DeclaredFileParameterType::Str
+            ),
+            normalize_file_parameter(
+                "1",
+                DeclaredFileParameterType::Str
+            )
         );
     }
 
     #[test]
     fn signed_key_rejects_non_numeric_text() {
         // normalize() must report an error, never panic, on bad input.
-        assert!(normalize_file_parameter("abc", DeclaredFileParameterType::Signed).is_err());
+        assert!(
+            normalize_file_parameter(
+                "abc",
+                DeclaredFileParameterType::Signed
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn floating_point_looking_value_is_treated_as_string() {
         // No DeclaredFileParameterType::Float exists, so these all stay distinct as strings
         // rather than being parsed and collapsed as equal floats.
-        let a = normalize_file_parameter("0.1", DeclaredFileParameterType::Str).unwrap();
-        let b = normalize_file_parameter("0.10", DeclaredFileParameterType::Str).unwrap();
-        let c = normalize_file_parameter("1e-1", DeclaredFileParameterType::Str).unwrap();
+        let a = normalize_file_parameter(
+            "0.1",
+            DeclaredFileParameterType::Str,
+        )
+        .unwrap();
+        let b = normalize_file_parameter(
+            "0.10",
+            DeclaredFileParameterType::Str,
+        )
+        .unwrap();
+        let c = normalize_file_parameter(
+            "1e-1",
+            DeclaredFileParameterType::Str,
+        )
+        .unwrap();
         assert_ne!(a, b);
         assert_ne!(a, c);
         assert_ne!(b, c);

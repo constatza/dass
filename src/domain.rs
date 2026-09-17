@@ -7,3 +7,4 @@
 pub mod diagnostic;
 pub mod file_parameter;
 pub mod file_parameter_map;
+pub mod shape;

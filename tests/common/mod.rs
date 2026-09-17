@@ -74,7 +74,8 @@ pub fn scenario_c_missing_target() -> TwoStreamScenario {
 }
 
 /// SRS §56 Scenario D — equal totals (300/300), invalid per-key alignment.
-pub fn scenario_d_equal_totals_invalid_alignment() -> TwoStreamScenario {
+pub fn scenario_d_equal_totals_invalid_alignment() -> TwoStreamScenario
+{
     TwoStreamScenario {
         features: vec![
             RawSource {
@@ -121,6 +122,7 @@ pub fn scenario_e_equal_shapes() -> (RawSource, RawSource) {
 
 /// SRS §56 Scenario H — normalized duplicate: "sample01" and "sample1"
 /// both normalize to the same unsigned key.
-pub fn scenario_h_normalized_duplicate() -> (&'static str, &'static str) {
+pub fn scenario_h_normalized_duplicate()
+-> (&'static str, &'static str) {
     ("sample01.csv", "sample1.csv")
 }

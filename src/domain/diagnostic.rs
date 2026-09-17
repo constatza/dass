@@ -23,4 +23,6 @@ pub struct Diagnostic {
 pub enum DiagnosticCode {
     NormalizationFailed,
     DuplicateFileParameterMap,
+    ShapeMismatch,
+    NoInputShapes,
 }

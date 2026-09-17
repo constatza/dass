@@ -52,7 +52,9 @@ impl From<&str> for FileParameterName {
 /// iteration is deterministic for free, and equality is independent of the
 /// order fields were declared in.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct FileParameterMap(BTreeMap<FileParameterName, FileParameterValue>);
+pub struct FileParameterMap(
+    BTreeMap<FileParameterName, FileParameterValue>,
+);
 
 impl FileParameterMap {
     /// Construct one source's normalized parameter mapping.
@@ -105,15 +107,22 @@ pub fn detect_duplicate_file_parameter_maps(
         .collect()
 }
 
-fn group_positions_by_value<T>(values: &[T]) -> BTreeMap<T, Vec<usize>>
+fn group_positions_by_value<T>(
+    values: &[T],
+) -> BTreeMap<T, Vec<usize>>
 where
     T: Ord + Clone,
 {
     let indexed = values.iter().enumerate();
-    indexed.fold(BTreeMap::<T, Vec<usize>>::new(), |mut acc, (idx, key)| {
-        acc.entry(key.clone()).or_default().push(idx);
-        acc
-    })
+    indexed.fold(
+        BTreeMap::<T, Vec<usize>>::new(),
+        |mut acc, (idx, key)| {
+            acc.entry(key.clone())
+                .or_default()
+                .push(idx);
+            acc
+        },
+    )
 }
 
 #[cfg(test)]
@@ -123,20 +132,33 @@ mod tests {
 
     #[test]
     fn single_parameter_maps_with_equal_value_are_equal() {
-        let a = FileParameterMap::new([("id", FileParameterValue::Unsigned(1))]);
-        let b = FileParameterMap::new([("id", FileParameterValue::Unsigned(1))]);
+        let a = FileParameterMap::new([(
+            "id",
+            FileParameterValue::Unsigned(1),
+        )]);
+        let b = FileParameterMap::new([(
+            "id",
+            FileParameterValue::Unsigned(1),
+        )]);
         assert_eq!(a, b);
     }
 
     #[test]
     fn single_parameter_maps_with_different_value_are_not_equal() {
-        let a = FileParameterMap::new([("id", FileParameterValue::Unsigned(1))]);
-        let b = FileParameterMap::new([("id", FileParameterValue::Unsigned(2))]);
+        let a = FileParameterMap::new([(
+            "id",
+            FileParameterValue::Unsigned(1),
+        )]);
+        let b = FileParameterMap::new([(
+            "id",
+            FileParameterValue::Unsigned(2),
+        )]);
         assert_ne!(a, b);
     }
 
     #[test]
-    fn multi_parameter_map_equality_is_independent_of_declaration_order() {
+    fn multi_parameter_map_equality_is_independent_of_declaration_order()
+     {
         let a = FileParameterMap::new([
             ("subject", FileParameterValue::Str("s01".into())),
             ("session", FileParameterValue::Unsigned(2)),
@@ -152,10 +174,14 @@ mod tests {
     fn duplicate_detection_reports_every_conflicting_occurrence() {
         // Duplicates must be reported, never "first wins" — all three
         // occurrences must show up, not just the first collision pair.
-        let a = FileParameterMap::new([("id", FileParameterValue::Unsigned(1))]);
+        let a = FileParameterMap::new([(
+            "id",
+            FileParameterValue::Unsigned(1),
+        )]);
         let parameter_maps = [a.clone(), a.clone(), a.clone()];
 
-        let diagnostics = detect_duplicate_file_parameter_maps(&parameter_maps);
+        let diagnostics =
+            detect_duplicate_file_parameter_maps(&parameter_maps);
 
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(
@@ -164,7 +190,9 @@ mod tests {
         );
         for position in ["0", "1", "2"] {
             assert!(
-                diagnostics[0].message.contains(position),
+                diagnostics[0]
+                    .message
+                    .contains(position),
                 "expected all three positions in {:?}",
                 diagnostics[0].message
             );
@@ -173,8 +201,16 @@ mod tests {
 
     #[test]
     fn distinct_keys_produce_no_duplicate_diagnostics() {
-        let a = FileParameterMap::new([("id", FileParameterValue::Unsigned(1))]);
-        let b = FileParameterMap::new([("id", FileParameterValue::Unsigned(2))]);
-        assert!(detect_duplicate_file_parameter_maps(&[a, b]).is_empty());
+        let a = FileParameterMap::new([(
+            "id",
+            FileParameterValue::Unsigned(1),
+        )]);
+        let b = FileParameterMap::new([(
+            "id",
+            FileParameterValue::Unsigned(2),
+        )]);
+        assert!(
+            detect_duplicate_file_parameter_maps(&[a, b]).is_empty()
+        );
     }
 }

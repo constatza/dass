@@ -4,3 +4,7 @@
 # Local agent guidance; project source and tests remain version-controlled.
 /AGENTS.md
 /CLAUDE.md
+
+# Local editor, tool, and agent state is hidden by default.
+.*
+!.gitignore
