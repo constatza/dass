@@ -1,6 +1,7 @@
+#![warn(clippy::arbitrary_source_item_ordering)]
 //! `dass` collects related scientific data files (CSV, delimited TXT, NPY,
 //! HDF5) that are scattered across a source tree into a single, deterministic
-//! HDF5 dataset. Files are matched to each other by a typed logical identity
+//! HDF5 dataset. Files are matched to each other by typed tags
 //! (e.g. subject + session), validated individually, and only then ordered
 //! and written — never sorted or joined by filesystem enumeration order.
 //! Writing is incremental and bounded: only a limited batch of source files
