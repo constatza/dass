@@ -19,6 +19,13 @@ repos:
         types: [rust]
         pass_filenames: false
         stages: [pre-push]
+      - id: doc
+        name: cargo doc
+        entry: env RUSTDOCFLAGS=-D\ warnings cargo doc --no-deps --all-features
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [pre-push]
       - id: test
         name: cargo test
         entry: cargo test
