@@ -14,15 +14,22 @@
 )]
 
 /// One source file's raw (pre-normalization) tags and shape.
+#[derive(Debug)]
 pub struct RawSource {
+    /// Source filename used by the scenario.
     pub filename: &'static str,
+    /// Parameter text exactly as captured from the filename.
     pub raw_parameter: &'static str,
+    /// Source array dimensions.
     pub shape: &'static [usize],
 }
 
 /// Two related streams (e.g. features/targets), matched by the same raw tags.
+#[derive(Debug)]
 pub struct TwoStreamScenario {
+    /// Feature-stream sources.
     pub features: Vec<RawSource>,
+    /// Target-stream sources.
     pub targets: Vec<RawSource>,
 }
 
