@@ -20,9 +20,9 @@ pub use error::SchemaError;
 /// kind and the filename spelling constraints needed to capture it. The
 /// integer variants use `u64`/`i64` as their eventual runtime values; users
 /// configure only the logical `unsigned` or `signed` kind, never a storage
-/// width. Decimal values will use a bounded `i64` coefficient and normalized
-/// decimal scale. `NonZeroUsize` makes zero-length constraints impossible to
-/// express.
+/// width. Decimal values use `rust_decimal`'s exact 96-bit coefficient and
+/// normalized scale from 0 through 28. `NonZeroUsize` makes zero-length
+/// constraints impossible to express.
 ///
 /// CP2 implementation remains deliberately incomplete: validate the lexical
 /// constraints before normalization and derive the closed lexical description
@@ -45,11 +45,10 @@ pub enum TagSpec {
     /// An exact base-10 decimal with an optional fixed numeral count.
     Decimal {
         /// Exact count of ASCII numeral characters in the complete decimal
-        /// spelling, or `None` for variable-length spelling. The optional
-        /// leading `-` and required decimal point do not count. A present
-        /// value must be at least two; the CP2 validation implementation must
-        /// reject `digits = 1` because a decimal needs a numeral on each side
-        /// of its point.
+        /// spelling, or `None` for variable-length spelling. An optional sign
+        /// and decimal point do not count. [`NonZeroUsize`] already enforces
+        /// the minimum because fixed-point spelling requires at least one
+        /// numeral overall.
         digits: Option<NonZeroUsize>,
     },
     /// NFC-normalized UTF-8 text with no v1 lexical constraint.
