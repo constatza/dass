@@ -8,4 +8,4 @@
 //! is held in memory at once, and the full output is never materialized in
 //! memory, only on disk.
 
-pub mod domain;
+pub use dass_domain as domain;

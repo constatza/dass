@@ -1,17 +1,29 @@
-[package]
-name = "dass"
+[workspace]
+members = ["crates/dass-domain"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-rust-version = "1.85"
+rust-version = "1.99"
+
+[workspace.dependencies]
+nonempty = "0.12.0"
+
+[package]
+name = "dass"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
-nonempty = "0.12.0"
-rust_decimal = { version = "1.43.0", default-features = false }
-thiserror = "2.0.20"
-unicode-normalization = "0.1.25"
+dass-domain = { path = "crates/dass-domain" }
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
 missing_debug_implementations = "warn"
@@ -21,12 +33,12 @@ unused_qualifications = "warn"
 trivial_casts = "warn"
 trivial_numeric_casts = "warn"
 
-[lints.rustdoc]
+[workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"
 missing_crate_level_docs = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 # Errors are values here: no panics on user data, no stray output, no

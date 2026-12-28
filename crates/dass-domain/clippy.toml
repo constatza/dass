@@ -1,0 +1,76 @@
+# This file replaces the workspace-root clippy.toml for this crate, so the
+# shared settings are repeated here.
+source-item-ordering = ["module", "trait"]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# The domain is pure: the same input always gives the same result, with no
+# effect on the outside world. Cargo keeps I/O crates out of the dependency
+# list; these lists do the same for the I/O that `std` offers without one.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is random; use BTreeMap" },
+    { path = "std::collections::HashSet", reason = "iteration order is random; use BTreeSet" },
+    { path = "std::hash::RandomState", reason = "randomly seeded" },
+    { path = "std::fs::File", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::OpenOptions", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::DirBuilder", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::DirEntry", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::ReadDir", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::Metadata", reason = "the domain performs no filesystem access" },
+    { path = "std::net::TcpStream", reason = "the domain performs no network access" },
+    { path = "std::net::TcpListener", reason = "the domain performs no network access" },
+    { path = "std::net::UdpSocket", reason = "the domain performs no network access" },
+    { path = "std::process::Command", reason = "the domain starts no processes" },
+    { path = "std::process::Child", reason = "the domain starts no processes" },
+    { path = "std::time::SystemTime", reason = "the domain reads no clock" },
+    { path = "std::time::Instant", reason = "the domain reads no clock" },
+    { path = "std::thread::JoinHandle", reason = "the domain starts no threads" },
+    { path = "std::io::Stdin", reason = "the domain performs no console I/O" },
+    { path = "std::io::Stdout", reason = "the domain performs no console I/O" },
+    { path = "std::io::Stderr", reason = "the domain performs no console I/O" },
+]
+disallowed-methods = [
+    { path = "std::fs::canonicalize", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::copy", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::create_dir", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::create_dir_all", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::exists", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::metadata", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::read", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::read_dir", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::read_link", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::read_to_string", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::remove_dir", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::remove_dir_all", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::remove_file", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::rename", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::symlink_metadata", reason = "the domain performs no filesystem access" },
+    { path = "std::fs::write", reason = "the domain performs no filesystem access" },
+    { path = "std::path::Path::canonicalize", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::exists", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::is_dir", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::is_file", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::is_symlink", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::metadata", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::read_dir", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::read_link", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::symlink_metadata", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::Path::try_exists", reason = "paths are plain values here; never touch the disk" },
+    { path = "std::path::absolute", reason = "reads the current directory" },
+    { path = "std::env::args", reason = "the domain reads no process environment" },
+    { path = "std::env::args_os", reason = "the domain reads no process environment" },
+    { path = "std::env::current_dir", reason = "the domain reads no process environment" },
+    { path = "std::env::current_exe", reason = "the domain reads no process environment" },
+    { path = "std::env::temp_dir", reason = "the domain reads no process environment" },
+    { path = "std::env::var", reason = "the domain reads no process environment" },
+    { path = "std::env::var_os", reason = "the domain reads no process environment" },
+    { path = "std::env::vars", reason = "the domain reads no process environment" },
+    { path = "std::process::abort", reason = "the domain never ends the process" },
+    { path = "std::process::exit", reason = "the domain never ends the process" },
+    { path = "std::process::id", reason = "the domain reads no process environment" },
+    { path = "std::thread::scope", reason = "the domain starts no threads" },
+    { path = "std::thread::sleep", reason = "the domain starts no threads" },
+    { path = "std::thread::spawn", reason = "the domain starts no threads" },
+]
