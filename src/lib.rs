@@ -10,6 +10,9 @@
 //! is held in memory at once, and the full output is never materialized in
 //! memory, only on disk.
 
+pub mod adapter;
+mod caught;
 pub mod payload;
 
+pub use caught::silence_caught_panics;
 pub use dass_domain as domain;
