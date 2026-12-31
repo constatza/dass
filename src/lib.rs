@@ -12,6 +12,7 @@
 
 pub mod adapter;
 mod caught;
+pub mod discovery;
 pub mod payload;
 
 pub use caught::silence_caught_panics;
