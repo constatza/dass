@@ -59,6 +59,15 @@ peak_alloc = "0.3.0"
 proptest.workspace = true
 tempfile = "3.27.0"
 
+# Their files are too large for tests, so they run only when asked for.
+[[bench]]
+name = "process_memory"
+harness = false
+
+[[bench]]
+name = "throughput"
+harness = false
+
 [lints]
 workspace = true
 
