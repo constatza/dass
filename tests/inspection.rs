@@ -154,6 +154,8 @@ fn the_directory_of_a_run_is_reported_as_incomplete() {
 
     // The name alone does not make a collection complete.
     change_record(&staging, "\"complete\"", "\"writing\"");
+    // Windows renames no directory in which a run has open files.
+    drop(output);
     fs::rename(&staging, project.output()).unwrap();
     assert!(matches!(
         inspect(&project.output()),

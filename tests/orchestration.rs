@@ -305,7 +305,9 @@ fn a_damaged_output_is_unfinished() {
 }
 
 /// Somebody follows the advice for the directory of an unfinished run while
-/// that run is alive, and starts another one.
+/// that run is alive, and starts another one. Windows does not let them,
+/// because the run has files open in that directory.
+#[cfg(unix)]
 #[test]
 fn a_failed_run_never_claims_the_directory_of_its_successor() {
     let project = fourteen_files();

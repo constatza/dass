@@ -187,10 +187,12 @@ fn the_plan_shows_order_positions_and_batches() {
 #[test]
 fn help_and_version_are_results() {
     let directory = Project::new();
+    let usage =
+        format!("Usage: dass{} plan", std::env::consts::EXE_SUFFIX);
     for (arguments, expected) in [
         (&["--version"][..], env!("CARGO_PKG_VERSION")),
         (&["--help"], "Exit codes:"),
-        (&["help", "plan"], "Usage: dass plan"),
+        (&["help", "plan"], &usage),
         (&["collect", "--help"], "--dry-run"),
         // A stopped run cannot say what it left.
         (&["collect", "--help"], "Ctrl-C"),
