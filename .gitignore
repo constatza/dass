@@ -1,6 +1,9 @@
 /target
 /docs
 
+# What the examples write when somebody runs them.
+/examples/*/collected*/
+
 # Local agent guidance; project source and tests remain version-controlled.
 /AGENTS.md
 /CLAUDE.md

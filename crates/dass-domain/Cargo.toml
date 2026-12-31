@@ -1,0 +1,21 @@
+[package]
+name = "dass-domain"
+description = "Pure planning core of dass: tags, joins, ordering, shapes and collection plans, without I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Every dependency here must be pure computation. A crate that touches the
+# filesystem, network, clock, threads or a file format belongs in the shell.
+[dependencies]
+nonempty.workspace = true
+rust_decimal = { version = "1.43.0", default-features = false }
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

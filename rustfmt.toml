@@ -1,3 +1,6 @@
 # Keep Rust source readable beside detailed diagnostics and doc comments.
 max_width = 70
 chain_width = 40
+use_field_init_shorthand = true
+use_try_shorthand = true
+newline_style = "Unix"

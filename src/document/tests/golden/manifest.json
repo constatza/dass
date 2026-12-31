@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "collection": "golden",
+  "roots": [
+    "/old",
+    "/new"
+  ],
+  "tag_kinds": {
+    "array": {
+      "dose": "decimal",
+      "run": "unsigned"
+    },
+    "table": {
+      "dose": "decimal",
+      "run": "unsigned"
+    },
+    "unused": {
+      "dose": "decimal",
+      "run": "unsigned"
+    }
+  },
+  "sources": [
+    {
+      "stream": "array",
+      "source": {
+        "root": 1,
+        "path": "x/run 007.npy"
+      },
+      "tags": {
+        "dose": {
+          "raw": "-0.5",
+          "value": "-0.5"
+        },
+        "run": {
+          "raw": "9007199254740993",
+          "value": "9007199254740993"
+        }
+      },
+      "content": {
+        "kind": "array",
+        "shape": [
+          1,
+          2
+        ],
+        "datatype": "f64"
+      },
+      "fingerprint": {
+        "kind": "metadata",
+        "bytes": 176,
+        "modified_ns": "1700000000123456789"
+      },
+      "output": "/data/array",
+      "record": 0,
+      "axis": 0,
+      "start": 0,
+      "end": 1
+    },
+    {
+      "stream": "array",
+      "source": {
+        "root": 0,
+        "path": "x/run 007.npy"
+      },
+      "tags": {
+        "dose": {
+          "raw": "1.50",
+          "value": "1.5"
+        },
+        "run": {
+          "raw": "007",
+          "value": "7"
+        }
+      },
+      "content": {
+        "kind": "array",
+        "shape": [
+          3,
+          2
+        ],
+        "datatype": "f64"
+      },
+      "fingerprint": {
+        "kind": "metadata",
+        "bytes": 176,
+        "modified_ns": "1700000000123456789"
+      },
+      "output": "/data/array",
+      "record": 1,
+      "axis": 0,
+      "start": 1,
+      "end": 4
+    },
+    {
+      "stream": "table",
+      "source": {
+        "root": 0,
+        "path": "α 7.csv"
+      },
+      "tags": {
+        "dose": {
+          "raw": "1.5",
+          "value": "1.5"
+        },
+        "run": {
+          "raw": "7",
+          "value": "7"
+        }
+      },
+      "content": {
+        "kind": "table",
+        "rows": 4,
+        "columns": [
+          {
+            "name": "id",
+            "datatype": "i64",
+            "nullable": false
+          },
+          {
+            "name": "note",
+            "datatype": "string",
+            "nullable": true
+          }
+        ]
+      },
+      "fingerprint": {
+        "kind": "metadata",
+        "bytes": 176,
+        "modified_ns": "1700000000123456789"
+      },
+      "output": "t",
+      "record": 1,
+      "axis": 0,
+      "start": 0,
+      "end": 4
+    }
+  ]
+}

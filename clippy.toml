@@ -1,0 +1,8 @@
+# Enforce item ordering only where order carries no meaning. Enum variant and
+# struct field order are semantic (derived `Ord`, layout), so they stay
+# under the author's control instead of being forced alphabetical.
+source-item-ordering = ["module", "trait"]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

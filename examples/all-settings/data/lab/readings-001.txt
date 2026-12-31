@@ -1,0 +1,3 @@
+# made by the counter in room 3
+0.0;12;start
+0.5;NA;

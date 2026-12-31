@@ -1,0 +1,50 @@
+# Three kinds of files for each experiment, matched by two tags. The tags are
+# in the names of the directories:
+#
+#   data/s2_t0.5/features.npy    several rows with three numbers each
+#   data/s2_t0.5/targets.h5      one number for each of these rows
+#   data/s2_t0.5/image.npy       one picture
+
+schema_version = 1
+
+[collection]
+name = "matched-arrays"
+roots = ["data"]
+output = "collected"
+match_tags = ["sample", "temperature"]
+
+[batch]
+max_files = 16
+
+[order]                       # by sample, then by temperature
+tags = [{ tag = "sample" }, { tag = "temperature" }]
+
+# In every experiment both must have the same number of rows. Row 7 of one
+# then belongs to row 7 of the other in the output, too.
+[alignment]
+examples = ["features", "targets"]
+
+[streams.features]
+include = ["*/features.npy"]
+pattern = "s{sample}_t{temperature}/features.npy"
+tags = { sample = "unsigned", temperature = "decimal" }
+format = "npy"
+operation = { kind = "concatenate", axis = 0 }     # append the rows
+output = { hdf5 = { dataset = "/data/features" } }
+tag_output = "companion"      # also store sample and temperature of each row
+
+[streams.targets]
+include = ["*/targets.h5"]
+pattern = "s{sample}_t{temperature}/targets.h5"
+tags = { sample = "unsigned", temperature = "decimal" }
+format = { hdf5 = { dataset = "/run/targets" } }   # which dataset to read
+operation = { kind = "concatenate", axis = 0 }
+output = { hdf5 = { dataset = "/data/targets" } }
+
+[streams.images]
+include = ["*/image.npy"]
+pattern = "s{sample}_t{temperature}/image.npy"
+tags = { sample = "unsigned", temperature = "decimal" }
+format = "npy"
+operation = { kind = "stack", axis = 0 }           # a new first axis
+output = { hdf5 = { dataset = "/data/images" } }
