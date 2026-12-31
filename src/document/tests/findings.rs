@@ -85,11 +85,16 @@ fn a_finding_has_the_same_facts_in_both_forms() {
 /// JSON escapes what has a meaning in it, and nothing else is lost.
 #[test]
 fn unusual_paths_survive_both_forms() {
-    for name in ["a b.csv", "it's.csv", "\u{3b1}\u{e9}\u{65e5}.csv", "two\nlines.csv"]
-        .into_iter()
-        // Windows does not take these for characters of a name.
-        .chain(cfg!(unix).then_some("say \"x\" \\ y.csv"))
-    {
+    let everywhere = [
+        "a b.csv",
+        "it's.csv",
+        "\u{3b1}\u{e9}\u{65e5}.csv",
+        "two\nlines.csv",
+    ];
+    // Windows does not take these for characters of a name.
+    let unix_only = cfg!(unix).then_some("say \"x\" \\ y.csv");
+
+    for name in everywhere.into_iter().chain(unix_only) {
         let path = located(name);
         let diagnostic =
             Diagnostic::<Cause>::new(RejectionReason::NotUtf8)
