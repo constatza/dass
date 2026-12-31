@@ -12,7 +12,7 @@
 
 mod error;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nonempty::NonEmpty;
 
@@ -24,6 +24,7 @@ use super::source_path::SourcePath;
 use super::source_root::SourceRoots;
 use super::stability::{Fingerprint, StabilityPolicy};
 use super::stream::{StreamName, StreamSet};
+use super::tag::TagValue;
 use super::tags::{TagName, Tags};
 
 pub use error::{InspectionError, ManifestError, RejectionReason};
@@ -45,6 +46,8 @@ pub struct AcceptedSource {
     stream: StreamName,
     tags: Tags,
     path: SourcePath,
+    // Last, so that it never decides the order.
+    raw_tags: BTreeMap<TagName, String>,
 }
 
 /// A candidate that is not a valid source, with the reason.
@@ -140,18 +143,23 @@ impl Candidate {
             .at_path(&self.path));
         };
         let tags = self.captures.and_then(|captures| {
+            let texts = captures
+                .iter()
+                .map(|(name, raw)| (name.clone(), raw));
             definition
                 .schema
-                .extract(captures)
+                .extract(texts)
+                .map(|tags| (tags, captures.into_iter().collect()))
                 .map_err(|cause| {
                     Box::new(RejectionReason::InvalidTags(cause))
                 })
         });
         Ok(match tags {
-            Ok(tags) => Ok(AcceptedSource {
+            Ok((tags, raw_tags)) => Ok(AcceptedSource {
                 stream: self.stream,
                 tags,
                 path: self.path,
+                raw_tags,
             }),
             Err(reason) => Err(RejectedCandidate {
                 stream: self.stream,
@@ -294,6 +302,22 @@ impl InspectedSource {
     #[must_use]
     pub fn tags(&self) -> &Tags {
         &self.source.tags
+    }
+
+    /// Iterate all tags in name order: the name, the text in the path and
+    /// the normalized value.
+    ///
+    /// Different texts can have one value, such as `017` and `17`, so the
+    /// value does not tell what the file is called.
+    pub fn raw_tags(
+        &self,
+    ) -> impl Iterator<Item = (&TagName, &str, &TagValue)> {
+        // Both have exactly the declared tags, in the same order.
+        self.source
+            .raw_tags
+            .values()
+            .zip(self.source.tags.iter())
+            .map(|(raw, (name, value))| (name, raw.as_str(), value))
     }
 
     /// Return the location of the file.

@@ -4,6 +4,7 @@ use nonempty::NonEmpty;
 
 use super::super::count::ByteCount;
 use super::super::datatype::DataType;
+use super::super::diagnostic::Comparison;
 use super::super::schema::SchemaError;
 use super::super::shape::Shape;
 use super::super::source_path::SourcePath;
@@ -90,6 +91,16 @@ impl RejectionReason {
             Self::InvalidTags(cause) => cause.code(),
         }
     }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::InvalidTags(cause) => cause.comparison(),
+            Self::PatternMismatch { .. } | Self::NotUtf8 => None,
+        }
+    }
 }
 
 impl ManifestError {
@@ -114,6 +125,21 @@ impl InspectionError {
                 "inspection-size-too-small"
             }
             Self::SizeOverflow { .. } => "inspection-size-overflow",
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::DecodedSizeTooSmall {
+                required, observed, ..
+            } => Some(Comparison::new(
+                format_args!("at least {required}"),
+                observed,
+            )),
+            Self::SizeOverflow { .. } => None,
         }
     }
 }

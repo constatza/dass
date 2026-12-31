@@ -48,6 +48,8 @@
 //! }
 //! ```
 
+use std::collections::BTreeSet;
+
 use nonempty::NonEmpty;
 
 use super::accumulate::{both, collect_all};
@@ -89,6 +91,14 @@ pub struct DraftPlan {
     pub batch_limits: BatchLimits,
     /// How sources are checked for changes after planning.
     pub stability: StabilityPolicy,
+    /// The memory for chunks of a compressed dataset that are not complete
+    /// yet. Such a chunk is compressed once if it stays there until the last
+    /// source that fills it, and again for every source otherwise.
+    ///
+    /// The value belongs to the writer and is no property of the
+    /// collection. It is part of the plan so that the estimate and the writer
+    /// use the same one.
+    pub chunk_cache: ByteCount,
     /// The streams to collect, the source roots, the inspected sources and
     /// the rejected candidates.
     pub manifest: Manifest<InspectedSource>,
@@ -113,6 +123,7 @@ pub struct ValidatedPlan {
     ordering: OrderingSpec,
     batch_limits: BatchLimits,
     stability: StabilityPolicy,
+    chunk_cache: ByteCount,
     roots: SourceRoots,
     records: NonEmpty<MatchTags>,
     planned: Vec<PlannedStream>,
@@ -132,7 +143,8 @@ impl DraftPlan {
     /// # Errors
     ///
     /// Returns every error found, in an order that does not depend on the
-    /// order of the input.
+    /// order of the input. When matching left something out, the warnings
+    /// about it follow, since they may explain an error.
     pub fn validate(
         self,
     ) -> Result<ValidatedPlan, NonEmpty<Diagnostic>> {
@@ -142,6 +154,7 @@ impl DraftPlan {
             ordering,
             batch_limits,
             stability,
+            chunk_cache,
             manifest,
         } = self;
         alignment.sort_by(|a, b| a.name().cmp(b.name()));
@@ -179,12 +192,20 @@ impl DraftPlan {
                 plan_stream(stream, &ordered, batch_limits)
             }))
             .map_err(NonEmpty::flatten);
+        // What matching left out may be the reason for what is wrong later.
+        let with_notices = |mut findings: NonEmpty<Diagnostic>| {
+            let notices = unreported(joined.notices(), &findings);
+            findings.extend(notices);
+            findings
+        };
         let (_, planned) =
-            both(both(ordering_is_valid, aligned), planned)?;
+            both(both(ordering_is_valid, aligned), planned)
+                .map_err(with_notices)?;
         let planned: Vec<PlannedStream> =
             planned.into_iter().flatten().collect();
 
-        let footprint = Footprint::of_plan(&planned)?;
+        let footprint = Footprint::of_plan(&planned, chunk_cache)
+            .map_err(with_notices)?;
         let records = ordered
             .records()
             .as_ref()
@@ -195,6 +216,7 @@ impl DraftPlan {
             ordering,
             batch_limits,
             stability,
+            chunk_cache,
             roots,
             records,
             planned,
@@ -275,6 +297,15 @@ impl ValidatedPlan {
         self.stability
     }
 
+    /// Return the memory for incomplete chunks of a compressed dataset.
+    ///
+    /// Only one dataset is written at a time, so this is the most for the
+    /// whole plan. Datasets without compression need none.
+    #[must_use]
+    pub fn chunk_cache(&self) -> ByteCount {
+        self.chunk_cache
+    }
+
     /// Return the configured source roots in their declared order.
     ///
     /// Every source path of the plan refers to one of them.
@@ -338,9 +369,16 @@ impl ValidatedPlan {
         self.footprint.output
     }
 
-    /// Return the estimated peak memory for source data while executing.
+    /// Return an upper bound for the memory that depends on the sources
+    /// while executing: their data, converted values, expanded tags, the
+    /// unfinished row group of a table and its encoded form, and chunks with
+    /// the [`chunk_cache`] where an array is compressed.
     ///
-    /// Buffers inside the output libraries are not included.
+    /// It counts the two largest streams, because the allocator may keep what
+    /// one gave up. It does not grow with the size of the output. What the
+    /// libraries need in any case is not included, nor is the plan itself.
+    ///
+    /// [`chunk_cache`]: Self::chunk_cache
     #[must_use]
     pub fn estimated_active_memory(&self) -> ByteCount {
         self.footprint.active
@@ -418,4 +456,28 @@ fn plan_stream(
         definition: stream.clone(),
         output,
     }))
+}
+
+/// Return those of `notices` about whose record and stream `findings` say
+/// nothing. A gap that a group does not allow, for example, is an error and
+/// needs no notice.
+///
+/// There can be as many of both as records, so they are not compared pair by
+/// pair.
+fn unreported(
+    notices: Vec<Diagnostic>,
+    findings: &NonEmpty<Diagnostic>,
+) -> Vec<Diagnostic> {
+    let reported: BTreeSet<_> = findings
+        .iter()
+        .map(|finding| (finding.stream(), finding.tags()))
+        .collect();
+    notices
+        .into_iter()
+        .filter(|notice| {
+            notice.stream().is_none()
+                || !reported
+                    .contains(&(notice.stream(), notice.tags()))
+        })
+        .collect()
 }

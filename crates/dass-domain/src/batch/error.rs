@@ -1,6 +1,7 @@
 //! Failure type for limiting memory use.
 
 use super::super::count::ByteCount;
+use super::super::diagnostic::Comparison;
 
 /// Why sources cannot be loaded within the memory limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -33,6 +34,18 @@ impl BatchError {
             Self::NoLimit => "batch-no-limit",
             Self::OversizedSource { .. } => "batch-oversized-source",
             Self::SizeOverflow => "batch-size-overflow",
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(self) -> Option<Comparison> {
+        match self {
+            Self::OversizedSource { size, limit } => {
+                Some(Comparison::at_most(limit, size))
+            }
+            Self::NoLimit | Self::SizeOverflow => None,
         }
     }
 }

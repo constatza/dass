@@ -1,5 +1,6 @@
 //! Failure type for choosing an output datatype.
 
+use super::super::diagnostic::Comparison;
 use super::DataType;
 
 /// Why a source's values cannot be stored in the output type.
@@ -30,6 +31,18 @@ impl DatatypeError {
         match self {
             Self::Mixed { .. } => "datatype-mixed",
             Self::Lossy { .. } => "datatype-lossy",
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(self) -> Option<Comparison> {
+        match self {
+            Self::Mixed { expected, observed } => {
+                Some(Comparison::new(expected, observed))
+            }
+            Self::Lossy { .. } => None,
         }
     }
 }

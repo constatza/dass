@@ -7,3 +7,11 @@ pub struct DuplicateColumn {
     /// The repeated column name.
     pub name: String,
 }
+
+impl DuplicateColumn {
+    /// Return the stable identifier of this failure for machine readers.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        "column-repeated"
+    }
+}

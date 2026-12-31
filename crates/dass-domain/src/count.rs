@@ -31,6 +31,12 @@ macro_rules! count_operations {
                 self.0.checked_add(other.0).map(Self)
             }
 
+            /// Repeat this count, or return [`None`] on overflow.
+            #[must_use]
+            pub fn checked_mul(self, factor: u64) -> Option<Self> {
+                self.0.checked_mul(factor).map(Self)
+            }
+
             /// Add all `counts`, or return [`None`] on overflow.
             pub fn checked_sum(
                 counts: impl IntoIterator<Item = Self>,

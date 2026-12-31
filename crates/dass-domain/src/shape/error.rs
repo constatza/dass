@@ -1,5 +1,6 @@
 //! Failure type for combining shapes.
 
+use super::super::diagnostic::Comparison;
 use super::{Axis, Shape};
 
 /// Why a set of shapes cannot be combined.
@@ -53,6 +54,20 @@ impl ShapeError {
                 Some(*input_index)
             }
             Self::DimensionOverflow => None,
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::Incompatible {
+                expected, observed, ..
+            } => Some(Comparison::new(expected, observed)),
+            Self::AxisOutOfRange { .. } | Self::DimensionOverflow => {
+                None
+            }
         }
     }
 }

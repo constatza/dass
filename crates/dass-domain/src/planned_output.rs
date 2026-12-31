@@ -9,6 +9,7 @@ use nonempty::NonEmpty;
 
 use super::accumulate::{both, collect_all, try_map_all, zip};
 use super::batch::{Batch, BatchError, BatchLimits, plan_batches};
+use super::compression::ArrayCompression;
 use super::count::{ByteCount, ElementCount};
 use super::datatype::{Conversion, DataType, DatatypePolicy};
 use super::destination::{
@@ -25,6 +26,22 @@ use super::output_target::{
 use super::payload::{Payload, PayloadKind, TableSchema};
 use super::shape::Shape;
 use super::storage_layout::{Chunking, StorageLayout, plan_layout};
+
+/// The number of rows in each row group of a table, except for the last one.
+///
+/// A file needs memory for every group until it is finished, so there must
+/// not be one for each of many small sources. A group is collected in memory,
+/// so it must not be large either. The number is the same for every plan,
+/// because the file may not depend on how sources are loaded.
+pub const ROW_GROUP_ROWS: ElementCount = ElementCount::new(65_536);
+
+/// The memory of one value of a row group besides the value: its number among
+/// the distinct values, and a byte for the bits that say whether it is null.
+const VALUE_MARKS: ByteCount = ByteCount::new(4 + 1);
+
+/// The size of a text of variable length in a chunk, which holds only a
+/// reference to its characters.
+const TEXT_REFERENCE: ByteCount = ByteCount::new(16);
 
 /// What a writer creates for one stream, and what it writes there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +60,7 @@ pub struct PlannedArray {
     shape: Shape,
     datatype: DataType,
     layout: StorageLayout,
+    compression: ArrayCompression,
     batches: NonEmpty<Batch<ArrayPart>>,
 }
 
@@ -85,6 +103,15 @@ struct TableSource<'a> {
 }
 
 impl PlannedOutput {
+    /// Return the path of the dataset or the name of the table.
+    #[must_use]
+    pub fn name(&self) -> String {
+        match self {
+            Self::Array(array) => array.dataset().to_string(),
+            Self::Table(table) => table.table().to_string(),
+        }
+    }
+
     /// Return how sources are combined.
     #[must_use]
     pub fn operation(&self) -> CollectionOperation {
@@ -143,10 +170,49 @@ impl PlannedArray {
         &self.layout
     }
 
+    /// Return how the chunks of the dataset, and those of the tags beside
+    /// it, are compressed.
+    #[must_use]
+    pub fn compression(&self) -> ArrayCompression {
+        self.compression
+    }
+
     /// Return the batches to load one after the other.
     #[must_use]
     pub fn batches(&self) -> &NonEmpty<Batch<ArrayPart>> {
         &self.batches
+    }
+
+    /// Return the memory for chunks while they are filled and written, or
+    /// [`None`] on overflow.
+    ///
+    /// Numbers without compression go directly into the file. For compressed
+    /// chunks the writer has `chunk_cache`, which a larger chunk exceeds, and
+    /// two more buffers for the chunk that is being compressed. Texts are
+    /// written as chunks of references in any case.
+    pub(super) fn chunk_buffers(
+        &self,
+        chunk_cache: ByteCount,
+    ) -> Option<ByteCount> {
+        let StorageLayout::Chunked(chunk) = &self.layout else {
+            return Some(ByteCount::ZERO);
+        };
+        let chunk = chunk.size(
+            self.datatype
+                .width()
+                .unwrap_or(TEXT_REFERENCE),
+        )?;
+        match self.compression {
+            ArrayCompression::None => {
+                Some(match self.datatype.width() {
+                    Some(_) => ByteCount::ZERO,
+                    None => chunk,
+                })
+            }
+            ArrayCompression::Deflate(_) => chunk
+                .checked_mul(2)?
+                .checked_add(chunk_cache.max(chunk)),
+        }
     }
 }
 
@@ -173,6 +239,27 @@ impl PlannedTable {
     #[must_use]
     pub fn batches(&self) -> &NonEmpty<Batch<TablePart>> {
         &self.batches
+    }
+
+    /// Return the memory for the largest row group while it is filled and
+    /// written, or [`None`] on overflow.
+    ///
+    /// The Parquet library numbers the distinct values of every column and
+    /// keeps all of them until the group is written. In the worst case these
+    /// are the values once more, with a number in every row.
+    pub(super) fn row_group_size(&self) -> Option<ByteCount> {
+        let rows = self.rows.min(ROW_GROUP_ROWS);
+        let values = match self.schema.row_width() {
+            Some(width) => ByteCount::of_elements(rows, width),
+            None => largest_shared_size(placements(&self.batches)),
+        }?;
+        let columns =
+            u64::try_from(self.schema.columns().len()).ok()?;
+        let marks = ByteCount::of_elements(rows, VALUE_MARKS)?
+            .checked_mul(columns)?;
+        values
+            .checked_mul(2)?
+            .checked_add(marks)
     }
 }
 
@@ -280,6 +367,45 @@ fn placements<P>(
         .map(Contribution::placement)
 }
 
+/// Return the largest total size of the sources that share a row group, or
+/// [`None`] on overflow.
+///
+/// It is a bound for texts, whose sizes are known per source only. All texts
+/// of a source can be in the few rows that it has in one group.
+fn largest_shared_size<'a>(
+    placements: impl Iterator<Item = &'a Placement>,
+) -> Option<ByteCount> {
+    let mut largest = ByteCount::ZERO;
+    let mut current = None;
+    let mut shared = ByteCount::ZERO;
+    for placement in placements {
+        let range = placement.range();
+        let size = placement.stored_size();
+        let group = |row: u64| row.checked_div(ROW_GROUP_ROWS.get());
+        let Some(last_row) = range
+            .end()
+            .get()
+            .checked_sub(1)
+            .filter(|last| *last >= range.offset().get())
+        else {
+            continue;
+        };
+        let (first, last) =
+            (group(range.offset().get()), group(last_row));
+        shared = if first == current {
+            shared.checked_add(size)?
+        } else {
+            size
+        };
+        largest = largest.max(shared);
+        if last != first {
+            shared = size;
+        }
+        current = last;
+    }
+    Some(largest)
+}
+
 /// Derive the complete output of a stream from its sources.
 ///
 /// `sources` are matched and in output order. The first one sets the
@@ -288,9 +414,9 @@ fn placements<P>(
 /// # Errors
 ///
 /// Returns every source that holds the wrong kind of payload or has an
-/// incompatible shape, datatype or table schema, each with its path, a
-/// declared chunk shape that does not suit the output, and sizes beyond
-/// `u64`.
+/// incompatible shape, datatype or table schema, each with its path, an
+/// output with too many dimensions, a declared chunk shape that does not suit
+/// the output, and sizes beyond `u64`.
 pub(super) fn plan_output(
     output: &StreamOutput,
     sources: NonEmpty<OrderedSource<'_>>,
@@ -302,6 +428,7 @@ pub(super) fn plan_output(
             operation,
             datatype,
             chunking,
+            compression,
         } => plan_kind(sources, ArraySource::of, |arrays| {
             let (shape, datatype, layout, contributions) =
                 place_arrays(
@@ -313,6 +440,7 @@ pub(super) fn plan_output(
                 shape,
                 datatype,
                 layout,
+                compression: *compression,
                 batches: plan_batches(contributions, limits),
             }))
         }),
@@ -368,8 +496,9 @@ fn place_arrays(
     let (conversions, (shape, ranges)) =
         both(conversions, common_shape(arrays, operation))?;
 
-    let layout =
-        plan_layout(&shape, datatype, chunking).map_err(|error| {
+    let longest = ranges.maximum_by_key(DestinationRange::length);
+    let layout = plan_layout(&shape, datatype, chunking, longest)
+        .map_err(|error| {
             NonEmpty::new(
                 arrays
                     .head

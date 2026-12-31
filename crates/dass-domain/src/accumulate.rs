@@ -2,7 +2,9 @@
 //!
 //! `Iterator::collect` into a `Result` stops at the first error. A user who
 //! has three broken files should learn about all three in one run, so stages
-//! collect through these functions instead.
+//! collect through these functions instead. [`collect_all`] and [`both`] are public,
+//! because the code around this crate, which reads the settings and those
+//! files, has to do the same.
 
 use std::collections::BTreeMap;
 
@@ -17,7 +19,22 @@ pub(crate) type SharedKeys<K, V> = NonEmpty<(K, NonEmpty<V>)>;
 ///
 /// Returns every error in input order. The non-empty type means that an
 /// empty error list can never be mistaken for a failure or a success.
-pub(crate) fn collect_all<C: FromIterator<T>, T, E>(
+///
+/// # Examples
+///
+/// ```
+/// use dass_domain::accumulate::collect_all;
+/// use nonempty::nonempty;
+///
+/// let numbers = |texts: [&'static str; 3]| {
+///     collect_all::<Vec<u8>, _, _>(
+///         texts.map(|text| text.parse().map_err(|_| text)),
+///     )
+/// };
+/// assert_eq!(numbers(["1", "2", "3"]), Ok(vec![1, 2, 3]));
+/// assert_eq!(numbers(["1", "x", "y"]), Err(nonempty!["x", "y"]));
+/// ```
+pub fn collect_all<C: FromIterator<T>, T, E>(
     results: impl IntoIterator<Item = Result<T, E>>,
 ) -> Result<C, NonEmpty<E>> {
     let mut errors = Vec::new();
@@ -75,7 +92,7 @@ pub(crate) fn try_map_all<S, T, E>(
 /// # Errors
 ///
 /// Returns the errors of `left` followed by those of `right`.
-pub(crate) fn both<A, B, E>(
+pub fn both<A, B, E>(
     left: Result<A, NonEmpty<E>>,
     right: Result<B, NonEmpty<E>>,
 ) -> Result<(A, B), NonEmpty<E>> {

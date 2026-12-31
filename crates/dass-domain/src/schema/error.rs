@@ -2,6 +2,7 @@
 
 use std::num::NonZeroUsize;
 
+use super::super::diagnostic::Comparison;
 use super::super::tag::TagError;
 use super::super::tags::TagName;
 
@@ -75,6 +76,26 @@ impl SchemaError {
             Self::InvalidValue { cause, .. } => cause.code(),
             Self::DigitCount { .. } => "tag-digit-count",
             Self::NoMatchTagNames => "match-tags-empty",
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::DigitCount {
+                expected, observed, ..
+            } => Some(Comparison::new(
+                format_args!("{expected} digits"),
+                format_args!("{observed} digits"),
+            )),
+            Self::DuplicateDeclaration { .. }
+            | Self::UndeclaredTag { .. }
+            | Self::MissingTag { .. }
+            | Self::DuplicateCapture { .. }
+            | Self::InvalidValue { .. }
+            | Self::NoMatchTagNames => None,
         }
     }
 }

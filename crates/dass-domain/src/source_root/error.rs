@@ -1,6 +1,6 @@
 //! Failure type for the list of source roots.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::RootId;
 
@@ -36,6 +36,16 @@ impl SourceRootError {
             Self::NoRoots => "roots-empty",
             Self::RepeatedRoot { .. } => "root-repeated",
             Self::UnknownRoot { .. } => "root-unknown",
+        }
+    }
+
+    /// Return the path the failure is about, if there is one.
+    #[must_use]
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::NoRoots => None,
+            Self::RepeatedRoot { path }
+            | Self::UnknownRoot { path, .. } => Some(path),
         }
     }
 }

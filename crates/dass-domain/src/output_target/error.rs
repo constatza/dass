@@ -1,6 +1,7 @@
 //! Failure types for declaring and using an output destination.
 
 use super::super::datatype::DataType;
+use super::super::diagnostic::Comparison;
 use super::super::name::NameError;
 use super::super::operation::CollectionOperation;
 use super::super::payload::{PayloadKind, TableSchema};
@@ -78,6 +79,18 @@ pub enum OutputError {
     },
 }
 
+impl DatasetPathError {
+    /// Return the stable identifier of this failure for machine readers.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotAbsolute { .. } => "dataset-not-absolute",
+            Self::Segment { cause, .. } => cause.code(),
+            Self::ReservedGroup { .. } => "dataset-group-reserved",
+        }
+    }
+}
+
 impl OutputError {
     /// Return the stable identifier of this failure for machine readers.
     #[must_use]
@@ -89,6 +102,22 @@ impl OutputError {
             }
             Self::PayloadKind { .. } => "output-payload-kind",
             Self::TableSchema { .. } => "output-table-schema",
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::PayloadKind { expected, observed } => {
+                Some(Comparison::new(expected, observed))
+            }
+            Self::TableSchema { expected, observed } => {
+                Some(Comparison::new(expected, observed))
+            }
+            Self::TableOperation { .. }
+            | Self::TableDatatypeTarget { .. } => None,
         }
     }
 }

@@ -10,6 +10,7 @@
 //! for it and uses the same context and text form.
 
 use std::fmt;
+use std::path::Path;
 
 use super::alignment::{AlignmentError, GroupName};
 use super::batch::BatchError;
@@ -29,16 +30,31 @@ use super::tags::Tags;
 /// What a [`Diagnostic`] needs to know about the reason behind it.
 ///
 /// The message of the cause is a sentence without a capital letter or a
-/// full stop. The place is added to it.
+/// full stop. The place is added to it, and [`Opening`] tells whether the
+/// first letter may be raised.
 pub trait DiagnosticCause: std::error::Error {
     /// Return the stable identifier of this cause for machine readers.
     ///
     /// Texts may be reworded; codes do not change.
     fn code(&self) -> &'static str;
 
+    /// Return what was expected and what was found instead, if the cause is
+    /// a difference between two values.
+    ///
+    /// The message contains both already. This is for programs, which should
+    /// not have to take a sentence apart.
+    fn comparison(&self) -> Option<Comparison> {
+        None
+    }
+
     /// Return lines to print after the place, such as a comparison.
     fn details(&self) -> Option<String> {
         None
+    }
+
+    /// Return how the message starts.
+    fn opening(&self) -> Opening {
+        Opening::default()
     }
 
     /// Return the files the cause itself names.
@@ -53,6 +69,21 @@ pub trait DiagnosticCause: std::error::Error {
 
     /// Return how a finding with this cause affects planning.
     fn severity(&self) -> Severity;
+
+    /// Return the paths the cause itself names that are not below a source
+    /// root, such as a root or the output.
+    fn system_paths(&self) -> Vec<&Path> {
+        Vec::new()
+    }
+}
+
+/// What a rule asks for and what was found instead, in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comparison {
+    /// What the rule asks for.
+    pub expected: String,
+    /// What was found.
+    pub observed: String,
 }
 
 /// The typed reason behind a [`Diagnostic`] of the domain.
@@ -108,6 +139,17 @@ pub enum Severity {
     Error,
 }
 
+/// What the first word of a message is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Opening {
+    /// An ordinary word, which gets a capital letter in a report.
+    #[default]
+    Word,
+    /// The name of a file or the like. With another first letter it would
+    /// name something else, so it is kept as it is.
+    Name,
+}
+
 /// How a message continues with the tags and the stream it concerns.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phrasing {
@@ -140,6 +182,27 @@ pub struct Diagnostic<C = Cause> {
     context: Box<Context>,
 }
 
+impl Comparison {
+    /// Compare two values by their texts.
+    pub fn new(
+        expected: impl fmt::Display,
+        observed: impl fmt::Display,
+    ) -> Self {
+        Self {
+            expected: expected.to_string(),
+            observed: observed.to_string(),
+        }
+    }
+
+    /// Compare a value with the largest one that is allowed.
+    pub fn at_most(
+        limit: impl fmt::Display,
+        observed: impl fmt::Display,
+    ) -> Self {
+        Self::new(format_args!("at most {limit}"), observed)
+    }
+}
+
 impl Phrasing {
     /// Return the words before the tags and before the stream.
     fn words(self) -> (&'static str, &'static str) {
@@ -167,6 +230,24 @@ impl DiagnosticCause for Cause {
             Self::Layout(cause) => cause.code(),
             Self::Stability(cause) => cause.code(),
             Self::Batch(cause) => cause.code(),
+        }
+    }
+
+    fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::Rejection(cause) => cause.comparison(),
+            Self::Alignment(cause) => cause.comparison(),
+            Self::Shape(cause) => cause.comparison(),
+            Self::Datatype(cause) => cause.comparison(),
+            Self::Output(cause) => cause.comparison(),
+            Self::Layout(cause) => cause.comparison(),
+            Self::Stability(cause) => cause.comparison(),
+            Self::Batch(cause) => cause.comparison(),
+            Self::Root(_)
+            | Self::Manifest(_)
+            | Self::Join(_)
+            | Self::JoinNotice(_)
+            | Self::Ordering(_) => None,
         }
     }
 
@@ -253,6 +334,24 @@ impl DiagnosticCause for Cause {
             | Self::Layout(_)
             | Self::Stability(_)
             | Self::Batch(_) => Severity::Error,
+        }
+    }
+
+    fn system_paths(&self) -> Vec<&Path> {
+        match self {
+            Self::Root(cause) => cause.path().into_iter().collect(),
+            Self::Rejection(_)
+            | Self::Manifest(_)
+            | Self::Join(_)
+            | Self::JoinNotice(_)
+            | Self::Ordering(_)
+            | Self::Alignment(_)
+            | Self::Shape(_)
+            | Self::Datatype(_)
+            | Self::Output(_)
+            | Self::Layout(_)
+            | Self::Stability(_)
+            | Self::Batch(_) => Vec::new(),
         }
     }
 }
@@ -369,7 +468,11 @@ impl<C: DiagnosticCause> fmt::Display for Diagnostic<C> {
         } = &*self.context;
         let (tags_word, stream_word) = self.cause.phrasing().words();
 
-        write_capitalized(formatter, &self.cause.to_string())?;
+        let message = self.cause.to_string();
+        match self.cause.opening() {
+            Opening::Word => write_capitalized(formatter, &message)?,
+            Opening::Name => formatter.write_str(&message)?,
+        }
         if let Some(tags) = tags {
             write!(formatter, "{tags_word} {tags}")?;
         }

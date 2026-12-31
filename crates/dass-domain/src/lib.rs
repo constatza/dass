@@ -10,9 +10,10 @@
 #[macro_use]
 pub mod name;
 
-mod accumulate;
+pub mod accumulate;
 pub mod alignment;
 pub mod batch;
+pub mod compression;
 pub mod count;
 pub mod datatype;
 pub mod destination;

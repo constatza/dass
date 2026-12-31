@@ -10,6 +10,7 @@ mod error;
 
 use std::fmt;
 
+use super::compression::ArrayCompression;
 use super::datatype::DatatypePolicy;
 use super::name;
 use super::operation::CollectionOperation;
@@ -26,13 +27,16 @@ const RESERVED_GROUPS: [&str; 2] = ["index", "meta"];
 pub enum OutputDestination {
     /// A dataset inside the collection's HDF5 file.
     ///
-    /// The chunk shape belongs here because only this kind of output has
-    /// chunks. A table cannot be declared with one.
+    /// The chunk shape and the compression of chunks belong here because
+    /// only this kind of output has chunks. A table cannot be declared with
+    /// either.
     Hdf5Dataset {
         /// The dataset to create.
         dataset: DatasetPath,
         /// How its chunk shape is chosen.
         chunking: Chunking,
+        /// How its chunks are compressed.
+        compression: ArrayCompression,
     },
     /// A Parquet file of its own.
     ParquetFile(TableName),
@@ -47,6 +51,7 @@ pub enum OutputDestination {
 /// An array output names its operation:
 ///
 /// ```
+/// use dass_domain::compression::ArrayCompression;
 /// use dass_domain::datatype::DatatypePolicy;
 /// use dass_domain::operation::CollectionOperation;
 /// use dass_domain::output_target::{DatasetPath, StreamOutput};
@@ -55,21 +60,30 @@ pub enum OutputDestination {
 /// fn stacked(dataset: DatasetPath, chunking: Chunking) -> StreamOutput {
 ///     let datatype = DatatypePolicy::Exact;
 ///     let operation = CollectionOperation::Stack;
-///     StreamOutput::Array { dataset, operation, datatype, chunking }
+///     let compression = ArrayCompression::None;
+///     StreamOutput::Array {
+///         dataset,
+///         operation,
+///         datatype,
+///         chunking,
+///         compression,
+///     }
 /// }
 /// ```
 ///
 /// Without one it does not compile, so equal source shapes can never be
 /// combined by guessing:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0063
+/// use dass_domain::compression::ArrayCompression;
 /// use dass_domain::datatype::DatatypePolicy;
 /// use dass_domain::output_target::{DatasetPath, StreamOutput};
 /// use dass_domain::storage_layout::Chunking;
 ///
 /// fn undecided(dataset: DatasetPath, chunking: Chunking) -> StreamOutput {
 ///     let datatype = DatatypePolicy::Exact;
-///     StreamOutput::Array { dataset, datatype, chunking }
+///     let compression = ArrayCompression::None;
+///     StreamOutput::Array { dataset, datatype, chunking, compression }
 /// }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +98,9 @@ pub enum StreamOutput {
         datatype: DatatypePolicy,
         /// How the chunk shape of the dataset is chosen.
         chunking: Chunking,
+        /// How the chunks of the dataset, and those of the tags beside
+        /// it, are compressed.
+        compression: ArrayCompression,
     },
     /// Table sources appended row-wise into one Parquet file.
     Table {
@@ -120,14 +137,17 @@ impl StreamOutput {
         datatype: DatatypePolicy,
     ) -> Result<Self, OutputError> {
         match destination {
-            OutputDestination::Hdf5Dataset { dataset, chunking } => {
-                Ok(Self::Array {
-                    dataset,
-                    operation,
-                    datatype,
-                    chunking,
-                })
-            }
+            OutputDestination::Hdf5Dataset {
+                dataset,
+                chunking,
+                compression,
+            } => Ok(Self::Array {
+                dataset,
+                operation,
+                datatype,
+                chunking,
+                compression,
+            }),
             OutputDestination::ParquetFile(table) => {
                 if operation != CollectionOperation::CONCATENATE_ROWS
                 {
@@ -275,6 +295,7 @@ mod tests {
             operation: CollectionOperation::Stack,
             datatype: DatatypePolicy::Exact,
             chunking: Chunking::TargetSize(ByteCount::new(1024)),
+            compression: ArrayCompression::None,
         }
     }
 

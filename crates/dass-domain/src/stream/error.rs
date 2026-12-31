@@ -1,5 +1,6 @@
 //! Failure type for combining streams.
 
+use super::super::diagnostic::Comparison;
 use super::super::output_target::StreamOutput;
 use super::super::schema::SchemaError;
 use super::super::tag::TagKind;
@@ -70,4 +71,41 @@ pub enum StreamSetError {
         /// The second stream's output.
         second_output: Box<StreamOutput>,
     },
+}
+
+impl StreamSetError {
+    /// Return the stable identifier of this failure for machine readers.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::DuplicateStream { .. } => "stream-repeated",
+            Self::NamesDifferInCase { .. } => {
+                "stream-names-differ-in-case"
+            }
+            Self::NoRequiredStream => "streams-none-required",
+            Self::NoMatchTags => "match-tags-missing",
+            Self::MatchTag { cause, .. } => cause.code(),
+            Self::MatchTagKind { .. } => "match-tag-kind",
+            Self::DestinationClash { .. } => {
+                "stream-outputs-conflict"
+            }
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::MatchTag { cause, .. } => cause.comparison(),
+            Self::MatchTagKind {
+                expected, observed, ..
+            } => Some(Comparison::new(expected, observed)),
+            Self::DuplicateStream { .. }
+            | Self::NamesDifferInCase { .. }
+            | Self::NoRequiredStream
+            | Self::NoMatchTags
+            | Self::DestinationClash { .. } => None,
+        }
+    }
 }

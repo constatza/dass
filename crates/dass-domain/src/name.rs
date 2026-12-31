@@ -28,8 +28,8 @@ macro_rules! validated_name {
             /// # Errors
             ///
             /// Returns a [`NameError`](crate::name::NameError) when the
-            /// name is empty, is a reserved device name, or contains
-            /// anything but ASCII letters, digits, `_` and `-`.
+            /// name is empty, is too long, is a reserved device name, or
+            /// contains anything but ASCII letters, digits, `_` and `-`.
             pub fn try_new(
                 name: impl Into<String>,
             ) -> Result<Self, $crate::name::NameError> {
@@ -53,6 +53,13 @@ macro_rules! validated_name {
         }
     };
 }
+
+/// The most characters of a name.
+///
+/// File systems allow 255 bytes for the name of a file. The longest one made
+/// from a name is that of a tag sidecar, `<table>.tags.parquet`. Names are
+/// ASCII, so each character is one byte.
+pub(crate) const LONGEST_NAME: usize = 242;
 
 /// File names Windows reserves for devices, whatever their extension.
 ///
@@ -83,6 +90,12 @@ pub(crate) fn validate(name: String) -> Result<String, NameError> {
     });
     if let Some(character) = unsafe_character {
         return Err(NameError::UnsafeCharacter { name, character });
+    }
+    if name.len() > LONGEST_NAME {
+        return Err(NameError::TooLong {
+            observed: name.len(),
+            limit: LONGEST_NAME,
+        });
     }
     if RESERVED_DEVICE_NAMES
         .iter()
@@ -132,6 +145,20 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn a_name_has_a_largest_length() {
+        let longest = "n".repeat(LONGEST_NAME);
+
+        assert_eq!(validate(longest.clone()), Ok(longest.clone()));
+        assert_eq!(
+            validate(longest + "n"),
+            Err(NameError::TooLong {
+                observed: 243,
+                limit: 242,
+            })
+        );
     }
 
     #[test]

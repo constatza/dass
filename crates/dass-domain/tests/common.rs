@@ -9,10 +9,17 @@
     reason = "each test crate uses a subset of these test-only helpers"
 )]
 
+// The same file as in the tests of the program, so that both agree on what a
+// path looks like.
+#[path = "../../../tests/common/portable.rs"]
+mod portable;
+
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 use dass_domain::alignment::{AlignmentGroup, GroupName};
 use dass_domain::batch::{Batch, BatchLimits};
+use dass_domain::compression::ArrayCompression;
 use dass_domain::count::{ByteCount, ElementCount};
 use dass_domain::datatype::{DataType, DatatypePolicy};
 use dass_domain::diagnostic::Diagnostic;
@@ -49,6 +56,7 @@ use dass_domain::stream::{
 use dass_domain::tag_output::TagOutput;
 use dass_domain::tags::TagName;
 use nonempty::NonEmpty;
+pub(crate) use portable::portable;
 
 /// An unsigned tag of any length.
 pub(crate) const UNSIGNED: TagSpec =
@@ -88,6 +96,7 @@ pub(crate) struct Collection {
     pub(crate) limits: BatchLimits,
     pub(crate) roots: SourceRoots,
     pub(crate) stability: StabilityPolicy,
+    pub(crate) chunk_cache: ByteCount,
 }
 
 pub(crate) fn tag(name: &str) -> TagName {
@@ -154,6 +163,7 @@ pub(crate) fn array_stream(
             operation,
             datatype: DatatypePolicy::Exact,
             chunking: CHUNKING,
+            compression: ArrayCompression::None,
         },
         tag_output: TagOutput::Disabled,
     }
@@ -170,6 +180,7 @@ pub(crate) fn converted_stream(
             operation: ROWS,
             datatype: DatatypePolicy::Target(target),
             chunking: CHUNKING,
+            compression: ArrayCompression::None,
         },
         ..array_stream(name, ROWS)
     }
@@ -239,6 +250,7 @@ impl Collection {
             limits: files_limit(1),
             roots: roots(&["/data"]),
             stability: StabilityPolicy::default(),
+            chunk_cache: ByteCount::ZERO,
         }
     }
 
@@ -357,26 +369,33 @@ impl Collection {
         )
     }
 
-    /// Attach the metadata of the file that `source` was accepted from.
+    /// Attach to each of `sources` the metadata of the file that it was
+    /// accepted from.
     pub(crate) fn inspect(
         &self,
-        source: &AcceptedSource,
-    ) -> InspectedSource {
-        let file = self
+        sources: &[AcceptedSource],
+    ) -> Vec<InspectedSource> {
+        // A search through the list for every source would take longer than
+        // planning them. The first of equal files counts, so it comes last.
+        let files: BTreeMap<_, _> = self
             .files
             .iter()
-            .find(|file| {
-                file.path == *source.path()
-                    && file.stream == *source.stream()
+            .rev()
+            .map(|file| ((&file.stream, &file.path), file))
+            .collect();
+        sources
+            .iter()
+            .map(|source| {
+                let file = files[&(source.stream(), source.path())];
+                let inspection = Inspection::try_new(
+                    file.payload.clone(),
+                    file.decoded_size,
+                    file.fingerprint,
+                )
+                .unwrap();
+                source.clone().inspected(inspection)
             })
-            .unwrap();
-        let inspection = Inspection::try_new(
-            file.payload.clone(),
-            file.decoded_size,
-            file.fingerprint,
-        )
-        .unwrap();
-        source.clone().inspected(inspection)
+            .collect()
     }
 
     /// Accept, reject and inspect the files as a shell would.
@@ -384,11 +403,7 @@ impl Collection {
         &self,
     ) -> Result<DraftPlan, NonEmpty<Diagnostic>> {
         let accepted = self.accepted()?;
-        let inspected: Vec<_> = accepted
-            .sources()
-            .iter()
-            .map(|source| self.inspect(source))
-            .collect();
+        let inspected = self.inspect(accepted.sources());
         let manifest = accepted.inspected(inspected)?;
         let streams = manifest.streams().clone();
         Ok(DraftPlan {
@@ -407,6 +422,7 @@ impl Collection {
             ordering: self.ordering(&streams),
             batch_limits: self.limits,
             stability: self.stability,
+            chunk_cache: self.chunk_cache,
             manifest,
         })
     }
@@ -422,7 +438,7 @@ impl Collection {
         self.plan()
             .unwrap_err()
             .iter()
-            .map(ToString::to_string)
+            .map(portable)
             .collect()
     }
 

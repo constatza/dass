@@ -83,6 +83,22 @@ pub struct LosslessCast {
 }
 
 impl DataType {
+    /// Every type once.
+    pub const ALL: [Self; 12] = [
+        Self::Bool,
+        Self::I8,
+        Self::I16,
+        Self::I32,
+        Self::I64,
+        Self::U8,
+        Self::U16,
+        Self::U32,
+        Self::U64,
+        Self::F32,
+        Self::F64,
+        Self::String,
+    ];
+
     /// Return the size of one element, or [`None`] for text, whose size
     /// depends on the value.
     #[must_use]

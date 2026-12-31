@@ -2,16 +2,20 @@
 
 mod common;
 
+use std::num::NonZeroU64;
+
 use common::{
     Collection, ROWS, UNSIGNED, array, array_output, array_stream,
     batched_files, converted_stream, files_limit, matching, metadata,
-    output_shape, path, path_in, planned, ranges, record_order,
-    roots, sample, schema, stream_name, table, table_stream, tag,
+    output_shape, path, path_in, planned, portable, ranges,
+    record_order, roots, sample, schema, stream_name, table,
+    table_stream, tag,
 };
 use dass_domain::alignment::{
     AlignmentError, AlignmentGroup, GroupName,
 };
 use dass_domain::batch::{Batch, BatchError, BatchLimits};
+use dass_domain::compression::{ArrayCompression, DeflateLevel};
 use dass_domain::count::ByteCount;
 use dass_domain::datatype::{Conversion, DataType};
 use dass_domain::diagnostic::{
@@ -25,7 +29,7 @@ use dass_domain::ordering::{
     Direction, ExplicitOrder, OrderField, OrderingError, TagOrder,
 };
 use dass_domain::output_target::{OutputError, StreamOutput};
-use dass_domain::planned_output::PlannedOutput;
+use dass_domain::planned_output::{PlannedOutput, ROW_GROUP_ROWS};
 use dass_domain::schema::TagSpec;
 use dass_domain::shape::Axis;
 use dass_domain::stability::{
@@ -37,7 +41,10 @@ use dass_domain::storage_layout::{
 use dass_domain::stream::{
     StreamDef, StreamMatching, StreamSet, StreamSetError,
 };
-use dass_domain::tag_output::TagOutput;
+use dass_domain::tag_output::{
+    COMPANION_CHUNK_POSITIONS, FixedTextLength, TagOutput,
+    TextEncoding,
+};
 use nonempty::nonempty;
 
 const STACK: CollectionOperation = CollectionOperation::Stack;
@@ -68,6 +75,18 @@ fn companion(stream: StreamDef) -> StreamDef {
         tag_output: TagOutput::Companion,
         ..stream
     }
+}
+
+fn compressed(
+    mut stream: StreamDef,
+    declared: ArrayCompression,
+) -> StreamDef {
+    if let StreamOutput::Array { compression, .. } =
+        &mut stream.output
+    {
+        *compression = declared;
+    }
+    stream
 }
 
 // --- Stream sets -------------------------------------------------------
@@ -317,7 +336,7 @@ fn changed_source_is_reported_with_path_and_both_states() {
         })
     );
     assert_eq!(
-        error.to_string(),
+        portable(&error),
         "Source changed after planning: expected 8 bytes modified at 1 ns, \
          observed 9 bytes modified at 1 ns for tags (sample=1) in stream \
          \"a\":\n\n    /data/a-1.dat"
@@ -332,18 +351,14 @@ fn inspection_results_may_arrive_in_any_order_but_none_may_lack() {
         &["1", "2", "3"],
     );
     let accepted = collection.accepted().unwrap();
-    let results: Vec<_> = accepted
-        .sources()
-        .iter()
-        .map(|source| collection.inspect(source))
-        .collect();
+    let results = collection.inspect(accepted.sources());
     let codes = |results: Vec<_>| -> Vec<_> {
         accepted
             .clone()
             .inspected(results)
             .unwrap_err()
             .iter()
-            .map(ToString::to_string)
+            .map(portable)
             .collect()
     };
 
@@ -428,9 +443,7 @@ fn a_path_that_is_not_text_is_a_rejection() {
     .unwrap();
 
     assert_eq!(
-        manifest.rejected()[0]
-            .diagnostic()
-            .to_string(),
+        portable(manifest.rejected()[0].diagnostic()),
         "Path is not valid UTF-8 in stream \"a\":\n\n    /data/a-1.dat"
     );
 }
@@ -472,7 +485,7 @@ fn inner_join_keeps_the_intersection_and_returns_the_rest() {
         ]
     );
     assert_eq!(
-        plan.warnings()[0].to_string(),
+        portable(&plan.warnings()[0]),
         "Dropped a record of \"a\" that \"b\" lacks for tags (sample=1):\n\n    \
          /data/a-1.dat"
     );
@@ -535,6 +548,39 @@ fn gap_outside_a_group_keeps_the_record_subset_known() {
 }
 
 #[test]
+fn a_dropped_file_is_named_below_its_own_root() {
+    let roots = roots(&["/data", "/archive"]);
+    let mut collection = with_samples(
+        with_samples(
+            Collection::new([inner("a"), inner("b")]),
+            "a",
+            &["1"],
+        ),
+        "b",
+        &["1", "2"],
+    );
+    // The file that will be dropped is the only one below the second root.
+    collection.files[2].path = path_in(&roots, 1, "b-2.dat");
+    collection.roots = roots.clone();
+    let plan = collection.plan().unwrap();
+
+    let [record] = plan.dropped() else {
+        panic!("expected one dropped record: {:?}", plan.dropped())
+    };
+    let (_, dropped) = &record.sources().head;
+    assert_eq!(dropped.full(), path_in(&roots, 1, "b-2.dat").full());
+    assert_eq!(
+        plan.roots().get(dropped.root().id()),
+        Some(dropped.root())
+    );
+    assert_eq!(
+        portable(&plan.warnings()[0]),
+        "Dropped a record of \"b\" that \"a\" lacks for tags (sample=2):\n\n    \
+         /archive/b-2.dat"
+    );
+}
+
+#[test]
 fn streams_that_cannot_match_are_errors() {
     let disjoint = Collection::new([inner("a"), inner("b")]);
     let disjoint = with_samples(disjoint, "a", &["1"]);
@@ -562,6 +608,26 @@ fn streams_that_cannot_match_are_errors() {
     assert_eq!(
         useless.error_codes(),
         ["stream-never-matches", "record-dropped"]
+    );
+}
+
+/// The record is known in one file, so its absence needs an explanation.
+#[test]
+fn a_later_error_does_not_hide_what_matching_left_out() {
+    let collection = Collection::new([
+        array_stream("a", ROWS),
+        inner("b"),
+        optional("c"),
+    ]);
+    let collection = with_samples(collection, "b", &["1", "2"]);
+    let collection = with_samples(collection, "c", &["1"]);
+    let mut collection = with_samples(collection, "a", &["1", "2"]);
+    collection = with_samples(collection, "b", &["3"]);
+    collection.explicit_order = Some(vec!["1", "2", "3"]);
+
+    assert_eq!(
+        collection.error_codes(),
+        ["order-unknown-record", "record-dropped", "record-gap"]
     );
 }
 
@@ -799,6 +865,67 @@ fn alignment_groups_need_two_defined_streams() {
 }
 
 #[test]
+fn a_gap_matters_only_to_groups_that_contain_the_stream() {
+    let collection = Collection::new([
+        array_stream("a", ROWS),
+        array_stream("b", ROWS),
+        optional("c"),
+    ]);
+    let collection = with_samples(collection, "a", &["1", "2"]);
+    let collection = with_samples(collection, "b", &["1", "2"]);
+    let collection = with_samples(collection, "c", &["1"]);
+
+    let apart = collection
+        .clone()
+        .aligned("g", &["a", "b"])
+        .plan()
+        .unwrap();
+    let codes: Vec<_> = apart
+        .warnings()
+        .iter()
+        .map(Diagnostic::code)
+        .collect();
+    assert_eq!(codes, ["record-gap"]);
+
+    let member = collection.aligned("g", &["a", "c"]);
+    assert_eq!(member.error_codes(), ["alignment-record-missing"]);
+}
+
+#[test]
+fn the_order_of_groups_never_changes_the_result() {
+    let first = ("first", vec![stream_name("a"), stream_name("b")]);
+    let second = ("second", vec![stream_name("a"), stream_name("c")]);
+    let with_groups = |groups, rows_of_a| {
+        let mut collection = Collection::new(
+            ["a", "b", "c"].map(|name| array_stream(name, ROWS)),
+        )
+        .array("a", "1", &[rows_of_a])
+        .array("b", "1", &[1])
+        .array("c", "1", &[1]);
+        collection.groups = groups;
+        collection
+    };
+    let sorted = vec![first.clone(), second.clone()];
+    let reversed = vec![second, first];
+
+    let plan = with_groups(sorted.clone(), 1)
+        .plan()
+        .unwrap();
+    let names: Vec<_> = plan
+        .alignment()
+        .iter()
+        .map(|group| group.name().as_str())
+        .collect();
+    assert_eq!(names, ["first", "second"]);
+    assert_eq!(with_groups(reversed.clone(), 1).plan(), Ok(plan));
+
+    // Both groups are misaligned, so the order of errors is visible too.
+    let errors = with_groups(sorted, 2).errors();
+    assert_eq!(errors.len(), 2);
+    assert_eq!(with_groups(reversed, 2).errors(), errors);
+}
+
+#[test]
 fn two_groups_with_one_name_are_refused() {
     let collection = Collection::new([
         array_stream("a", ROWS),
@@ -914,7 +1041,9 @@ fn plan_records_the_layout_of_the_complete_dataset() {
         .array("a", "1", &[10, 2])
         .array("a", "2", &[6, 2]);
 
-    // 16 rows of two 8-byte values, with 64 bytes per chunk.
+    // 16 rows of two 8-byte values, with 64 bytes per chunk. Rows are
+    // divided until a chunk is within the 10 of a source, and once more
+    // because they are still the largest dimension.
     assert_eq!(layout(&collection), chunked([4, 2]));
 
     let StreamOutput::Array { chunking, .. } =
@@ -938,7 +1067,7 @@ fn declared_chunk_shape_of_another_rank_is_refused() {
     let mut stream = array_stream("a", STACK);
     if let StreamOutput::Array { chunking, .. } = &mut stream.output {
         *chunking = Chunking::Shape(ChunkShape::new(nonempty![
-            std::num::NonZeroU64::MIN
+            NonZeroU64::MIN
         ]));
     }
 
@@ -950,6 +1079,70 @@ fn declared_chunk_shape_of_another_rank_is_refused() {
             "Chunk shape [1] does not have the 2 dimensions of output shape \
           [1, 4] in stream \"a\"."
         ]
+    );
+}
+
+#[test]
+fn an_output_of_more_than_31_dimensions_is_refused() {
+    let sources = |rank| {
+        Collection::new([array_stream("a", STACK)])
+            .array("a", "1", &vec![1; rank])
+            .array("a", "2", &vec![1; rank])
+    };
+
+    sources(30).plan().unwrap();
+    let errors = sources(31);
+    assert_eq!(errors.error_codes(), ["output-rank"]);
+    let error = &errors.errors()[0];
+    assert!(
+        error.starts_with("Output shape [2, 1, ")
+            && error.ends_with(
+                "] has 32 dimensions, but an HDF5 output can have at most 31 in \
+          stream \"a\"."
+            ),
+        "{error}"
+    );
+}
+
+#[test]
+fn chunks_follow_the_longest_source_along_the_collection_axis() {
+    let sideways =
+        CollectionOperation::Concatenate { axis: Axis::new(1) };
+    let plan = Collection::new([array_stream("a", sideways)])
+        .array("a", "1", &[4, 1])
+        .array("a", "2", &[4, 2])
+        .array("a", "3", &[4, 1])
+        .plan()
+        .unwrap();
+
+    // The dataset has 128 bytes for a target of 64. It is divided along the
+    // collection axis, where the longest source has two positions.
+    let [rows, columns] =
+        [4, 2].map(|length| NonZeroU64::new(length).unwrap());
+    assert_eq!(
+        array_output(&plan, "a").layout(),
+        &StorageLayout::Chunked(ChunkShape::new(nonempty![
+            rows, columns
+        ]))
+    );
+}
+
+#[test]
+fn compression_is_part_of_the_plan() {
+    let deflate = ArrayCompression::Deflate(DeflateLevel::SMALLEST);
+    let plan = Collection::new([
+        compressed(array_stream("a", ROWS), deflate),
+        array_stream("b", ROWS),
+    ])
+    .array("a", "1", &[1])
+    .array("b", "1", &[1])
+    .plan()
+    .unwrap();
+
+    assert_eq!(array_output(&plan, "a").compression(), deflate);
+    assert_eq!(
+        array_output(&plan, "b").compression(),
+        ArrayCompression::None
     );
 }
 
@@ -1112,6 +1305,31 @@ fn overflowing_sizes_name_the_place_they_occur_in() {
     );
 }
 
+/// The size is computed last, when everything else is known to be right.
+#[test]
+fn an_overflowing_size_does_not_hide_what_matching_left_out() {
+    let half = 1 << 63;
+    let collection =
+        Collection::new([array_stream("a", STACK), inner("b")]);
+    let collection = with_samples(collection, "b", &["1", "2", "3"]);
+    let collection = ["1", "2"].into_iter().fold(
+        collection,
+        |collection, sample| {
+            collection.file(
+                "a",
+                sample,
+                array(&[half], DataType::U8),
+                half,
+            )
+        },
+    );
+
+    let codes = collection.error_codes();
+
+    assert_eq!(codes.len(), 2, "{codes:?}");
+    assert_eq!(codes[1], "record-dropped");
+}
+
 // --- Companion tags ----------------------------------------------------
 
 #[test]
@@ -1162,6 +1380,33 @@ fn stacked_sources_get_one_companion_value_each() {
 }
 
 #[test]
+fn ranges_and_companion_tags_lie_on_the_collection_axis() {
+    let sideways =
+        CollectionOperation::Concatenate { axis: Axis::new(1) };
+    let plan =
+        Collection::new([companion(array_stream("a", sideways))])
+            .array("a", "1", &[9, 4])
+            .array("a", "2", &[9, 3])
+            .plan()
+            .unwrap();
+    let stream = planned(&plan, "a");
+    let tags = stream.companion_tags().unwrap();
+
+    assert_eq!(tags.axis(), Axis::new(1));
+    assert_eq!(tags.length().get(), 7);
+    assert_eq!(ranges(&plan, "a"), [(0, 4), (4, 3)]);
+    assert!(
+        stream
+            .placements()
+            .all(|placement| placement.range().axis() == Axis::new(1))
+    );
+    assert!(
+        tags.contributions()
+            .all(|(_, range)| range.axis() == Axis::new(1))
+    );
+}
+
+#[test]
 fn companion_buffers_count_towards_the_estimates() {
     let estimate = |stream| {
         let plan = Collection::new([stream])
@@ -1184,8 +1429,385 @@ fn companion_buffers_count_towards_the_estimates() {
     );
     assert_eq!(
         estimate(companion(array_stream("a", ROWS))),
-        // The buffer may hold the tags of both files at once.
-        (true, 35 * 16, 20 * 8 + 35 * 8)
+        // The buffer may hold the tags of both files at once, in five
+        // forms.
+        (true, 35 * 16, 20 * 8 + 5 * 35 * 8)
+    );
+}
+
+#[test]
+fn text_counts_with_its_length_in_the_estimates() {
+    const INTEGER: u64 = 8;
+    const TEXT_OVERHEAD: u64 = 32;
+    let stream = companion(StreamDef {
+        schema: schema(&[
+            ("sample", UNSIGNED),
+            ("side", TagSpec::String),
+            ("angle", TagSpec::Decimal { digits: None }),
+        ]),
+        ..array_stream("a", ROWS)
+    });
+    let texts = array(&[2], DataType::String);
+    let plan = Collection::new([stream])
+        .tagged(
+            "a",
+            "1.dat",
+            &[("sample", "1"), ("side", "right"), ("angle", "12.5")],
+            texts.clone(),
+            100,
+        )
+        .tagged(
+            "a",
+            "2.dat",
+            &[("sample", "2"), ("side", "up"), ("angle", "7")],
+            texts,
+            30,
+        )
+        .plan()
+        .unwrap();
+
+    // Text has no fixed width, so the decoded size stands in for it.
+    // Each tag beside an array takes the space of its longest value.
+    assert_eq!(
+        plan.estimated_output_size().get(),
+        100 + 30 + 4 * (INTEGER + 5 + 4)
+    );
+    let long = INTEGER + 2 * TEXT_OVERHEAD + 5 + 4;
+    // Texts are copied to a chunk of references. All four positions fit in
+    // one chunk and count as the longest row, in five forms.
+    assert_eq!(
+        plan.estimated_active_memory().get(),
+        2 * 100 + 4 * 16 + 5 * 4 * long
+    );
+}
+
+#[test]
+fn long_texts_and_those_beside_tables_count_one_by_one() {
+    let estimate = |stream: StreamDef, texts: [&str; 2]| {
+        let payload = match stream.output {
+            StreamOutput::Array { .. } => array(&[2], DataType::F64),
+            StreamOutput::Table { .. } => {
+                table(&[("x", DataType::F64)], 2)
+            }
+        };
+        let stream = companion(StreamDef {
+            schema: schema(&[
+                ("sample", UNSIGNED),
+                ("side", TagSpec::String),
+            ]),
+            ..stream
+        });
+        [("1", texts[0]), ("2", texts[1])]
+            .into_iter()
+            .fold(
+                Collection::new([stream]),
+                |files, (sample, side)| {
+                    files.tagged(
+                        "a",
+                        &format!("{sample}.dat"),
+                        &[("sample", sample), ("side", side)],
+                        payload.clone(),
+                        16,
+                    )
+                },
+            )
+            .plan()
+            .unwrap()
+            .estimated_output_size()
+            .get()
+    };
+    let numbers = 4 * 8 + 4 * 8;
+    let (limit, long) = ("x".repeat(256), "x".repeat(257));
+
+    let arrays = || array_stream("a", ROWS);
+    assert_eq!(estimate(arrays(), [&limit, "y"]), numbers + 4 * 256);
+    assert_eq!(
+        estimate(arrays(), [&long, "y"]),
+        numbers + 2 * (32 + 257) + 2 * (32 + 1)
+    );
+    assert_eq!(
+        estimate(table_stream("a"), [&limit, "y"]),
+        numbers + 2 * (32 + 256) + 2 * (32 + 1)
+    );
+}
+
+#[test]
+fn the_longest_value_of_a_tag_decides_its_encoding() {
+    let texts = |sides: [&str; 2]| {
+        let stream = companion(StreamDef {
+            schema: schema(&[
+                ("sample", UNSIGNED),
+                ("side", TagSpec::String),
+                ("angle", TagSpec::Decimal { digits: None }),
+            ]),
+            ..array_stream("a", ROWS)
+        });
+        let plan = [("1", sides[0], "7"), ("2", sides[1], "12.50")]
+            .into_iter()
+            .fold(
+                Collection::new([stream]),
+                |files, (sample, side, angle)| {
+                    files.tagged(
+                        "a",
+                        &format!("{sample}.dat"),
+                        &[
+                            ("sample", sample),
+                            ("side", side),
+                            ("angle", angle),
+                        ],
+                        array(&[2], DataType::F64),
+                        16,
+                    )
+                },
+            )
+            .plan()
+            .unwrap();
+        let tags = planned(&plan, "a")
+            .companion_tags()
+            .unwrap();
+        ["sample", "side", "angle"]
+            .map(|name| tags.text_encoding(&tag(name)))
+    };
+    let fixed = |bytes| {
+        Some(TextEncoding::Fixed(
+            FixedTextLength::holding(bytes).unwrap(),
+        ))
+    };
+
+    // Bytes count, not characters, and decimals in their exact form.
+    assert_eq!(
+        texts(["up", "\u{3b1}\u{3b2}"]),
+        [None, fixed(4), fixed("12.5".len())]
+    );
+    assert_eq!(
+        texts([&"x".repeat(257), "up"]),
+        [None, Some(TextEncoding::Variable), fixed(4)]
+    );
+}
+
+/// Its tags are stored nowhere, so they decide nothing.
+#[test]
+fn tags_of_a_source_without_rows_do_not_count() {
+    let estimates = |empty_side: &str| {
+        let stream = companion(StreamDef {
+            schema: schema(&[
+                ("sample", UNSIGNED),
+                ("side", TagSpec::String),
+            ]),
+            ..array_stream("a", ROWS)
+        });
+        let plan = [("1", "y", 1000), ("2", empty_side, 0)]
+            .into_iter()
+            .fold(
+                Collection::new([stream]),
+                |files, (sample, side, rows)| {
+                    files.tagged(
+                        "a",
+                        &format!("{sample}.dat"),
+                        &[("sample", sample), ("side", side)],
+                        array(&[rows], DataType::F64),
+                        rows * 8,
+                    )
+                },
+            )
+            .plan()
+            .unwrap();
+        (
+            planned(&plan, "a")
+                .companion_tags()
+                .unwrap()
+                .text_encoding(&tag("side")),
+            plan.estimated_output_size(),
+            plan.estimated_active_memory(),
+        )
+    };
+
+    let one_byte =
+        TextEncoding::Fixed(FixedTextLength::holding(1).unwrap());
+    let expected = estimates("z");
+    assert_eq!(expected.0, Some(one_byte));
+    assert_eq!(estimates(&"x".repeat(257)), expected);
+}
+
+#[test]
+fn an_unfinished_row_group_counts_once_for_a_table() {
+    let group = ROW_GROUP_ROWS.get();
+    let columns = [("x", DataType::F64), ("n", DataType::I32)];
+    let active = |rows: &[u64]| {
+        rows.iter()
+            .zip(1..)
+            .fold(
+                Collection::new([table_stream("a")]),
+                |files, (rows, sample)| {
+                    files.file(
+                        "a",
+                        &sample.to_string(),
+                        table(&columns, *rows),
+                        rows * 12,
+                    )
+                },
+            )
+            .plan()
+            .unwrap()
+            .estimated_active_memory()
+            .get()
+    };
+
+    // The rows of a group count twice, with five bytes per value.
+    let buffer = |rows: u64| rows * (2 * 12 + 2 * 5);
+    assert_eq!(active(&[10, 20, 5]), 20 * 12 + buffer(35));
+    assert_eq!(
+        active(&[group - 1, 1]),
+        (group - 1) * 12 + buffer(group)
+    );
+    assert_eq!(
+        active(&[3 * group, 1]),
+        3 * group * 12 + buffer(group)
+    );
+}
+
+#[test]
+fn a_row_group_with_texts_counts_the_sources_that_share_it() {
+    let group = ROW_GROUP_ROWS.get();
+    let buffer = |sources: &[(u64, u64)]| {
+        let plan = sources
+            .iter()
+            .zip(1..)
+            .fold(
+                Collection::new([table_stream("a")]),
+                |files, ((rows, size), sample)| {
+                    files.file(
+                        "a",
+                        &sample.to_string(),
+                        table(&[("t", DataType::String)], *rows),
+                        *size,
+                    )
+                },
+            )
+            .plan()
+            .unwrap();
+        let largest = sources
+            .iter()
+            .map(|(_, size)| *size)
+            .max();
+        let rows: u64 = sources
+            .iter()
+            .map(|(rows, _)| *rows)
+            .sum();
+        // The texts count twice, with five bytes in each row.
+        (plan.estimated_active_memory().get()
+            - largest.unwrap()
+            - 5 * rows.min(group))
+            / 2
+    };
+
+    assert_eq!(buffer(&[(1, 100), (1, 20), (1, 3)]), 123);
+    // The second source has the last row of a group, the third the first
+    // row of the next one.
+    assert_eq!(
+        buffer(&[(group - 1, 100), (1, 20), (1, 90), (1, 9)]),
+        120
+    );
+    // The second source has rows in both groups, or in three.
+    assert_eq!(
+        buffer(&[(group - 1, 10), (2, 20), (1, 90), (1, 9)]),
+        119
+    );
+    assert_eq!(
+        buffer(&[(group - 1, 10), (group + 2, 20), (1, 90)]),
+        110
+    );
+    // A source without rows is in no group.
+    assert_eq!(buffer(&[(0, 50), (group, 60), (0, 70)]), 60);
+}
+
+/// The allocator may keep what one stream gave up while the next one is
+/// processed, but not more for several.
+#[test]
+fn the_two_largest_streams_count_together() {
+    let plan = Collection::new([
+        array_stream("a", ROWS),
+        array_stream("b", ROWS),
+        array_stream("c", ROWS),
+    ])
+    .array("a", "1", &[300])
+    .array("b", "1", &[20])
+    .array("c", "1", &[1000])
+    .plan()
+    .unwrap();
+
+    assert_eq!(plan.estimated_active_memory().get(), 1300 * 8);
+}
+
+#[test]
+fn chunk_buffers_count_for_compressed_arrays_and_texts() {
+    const CHUNK: u64 = 5 * 8;
+    let estimate = |mut stream: StreamDef, datatype, chunk_cache| {
+        if let StreamOutput::Array { chunking, .. } =
+            &mut stream.output
+        {
+            *chunking = Chunking::Shape(ChunkShape::new(nonempty![
+                NonZeroU64::new(5).unwrap()
+            ]));
+        }
+        Collection {
+            chunk_cache: ByteCount::new(chunk_cache),
+            ..Collection::new([stream]).file(
+                "a",
+                "1",
+                array(&[10], datatype),
+                80,
+            )
+        }
+        .plan()
+        .map(|plan| plan.estimated_active_memory().get())
+        .map_err(|errors| errors.head.to_string())
+    };
+    let plain = || array_stream("a", ROWS);
+    let small = || {
+        compressed(
+            plain(),
+            ArrayCompression::Deflate(DeflateLevel::FASTEST),
+        )
+    };
+    let number = DataType::F64;
+
+    assert_eq!(estimate(plain(), number, 1000), Ok(80));
+    // Two more buffers are for the chunk that is being compressed.
+    assert_eq!(
+        estimate(small(), number, 1000),
+        Ok(80 + 1000 + 2 * CHUNK)
+    );
+    // The cache holds one chunk, even if that is larger.
+    assert_eq!(
+        estimate(small(), number, 1),
+        Ok(80 + CHUNK + 2 * CHUNK)
+    );
+    // Texts are copied, and their chunk consists of references.
+    assert_eq!(
+        estimate(plain(), DataType::String, 1000),
+        Ok(2 * 80 + 5 * 16)
+    );
+    assert_eq!(
+        estimate(small(), number, u64::MAX),
+        Err("Estimated total size overflows u64 in stream \"a\"."
+            .to_owned())
+    );
+}
+
+#[test]
+fn companion_buffers_never_exceed_one_chunk() {
+    let chunk = COMPANION_CHUNK_POSITIONS.get();
+    let rows = chunk + 10;
+    let plan = Collection::new([companion(array_stream("a", ROWS))])
+        .array("a", "1", &[rows])
+        .plan()
+        .unwrap();
+
+    assert_eq!(plan.estimated_output_size().get(), rows * 16);
+    assert_eq!(
+        plan.estimated_active_memory().get(),
+        rows * 8 + 5 * chunk * 8
     );
 }
 
@@ -1231,6 +1853,33 @@ fn batches_fill_up_to_whichever_limit_comes_first() {
         BatchLimits::try_new(None, None),
         Err(BatchError::NoLimit)
     );
+}
+
+#[test]
+fn estimates_cover_conversions_and_every_stream() {
+    let collection = Collection::new([
+        converted_stream("a", DataType::F64),
+        array_stream("b", ROWS),
+    ])
+    .limits(files_limit(3))
+    .file("a", "1", array(&[2], DataType::F32), 8)
+    .file("a", "2", array(&[3], DataType::F32), 12)
+    .file("a", "3", array(&[1], DataType::F32), 4)
+    .array("b", "1", &[1])
+    .array("b", "2", &[1])
+    .array("b", "3", &[1]);
+    let plan = collection.plan().unwrap();
+
+    assert_eq!(batched_files(&plan, "a").len(), 1);
+    // Files are converted one at a time, so only the largest converted
+    // copy joins the three loaded files. The memory of the other stream comes on
+    // top.
+    assert_eq!(
+        plan.estimated_active_memory().get(),
+        8 + 12 + 4 + 3 * 8 + 3 * 8
+    );
+    // The output keeps the converted values of `a` and all values of `b`.
+    assert_eq!(plan.estimated_output_size().get(), 6 * 8 + 3 * 8);
 }
 
 // --- Whole plans -------------------------------------------------------
@@ -1310,7 +1959,7 @@ fn other_causes_share_the_context_and_text_of_the_domain() {
     assert_eq!(error.code(), "file-truncated");
     assert_eq!(error.severity(), Severity::Error);
     assert_eq!(
-        error.to_string(),
+        portable(&error),
         "File is truncated for tags (sample=1) in stream \"a\":\n\n    \
          /data/a-1.dat"
     );

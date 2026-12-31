@@ -13,3 +13,11 @@ pub struct SourcePathError {
     /// The rejected path.
     pub relative: PathBuf,
 }
+
+impl SourcePathError {
+    /// Return the stable identifier of this failure for machine readers.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        "source-path-invalid"
+    }
+}

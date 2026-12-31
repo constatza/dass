@@ -5,6 +5,7 @@ use std::fmt;
 use nonempty::NonEmpty;
 
 use super::super::count::ElementCount;
+use super::super::diagnostic::Comparison;
 use super::super::operation::CollectionOperation;
 use super::super::shape::{Axis, Shape};
 use super::super::stream::StreamName;
@@ -63,6 +64,31 @@ impl AlignmentError {
             Self::DuplicateGroup => "alignment-duplicate-group",
             Self::MissingRecord => "alignment-record-missing",
             Self::CountMismatch { .. } => "alignment-count-mismatch",
+        }
+    }
+
+    /// Return what the rule asks for and what was found instead, if this
+    /// failure is a difference between two values.
+    #[must_use]
+    pub fn comparison(&self) -> Option<Comparison> {
+        match self {
+            Self::CountMismatch { members } => {
+                let observed: Vec<_> = members
+                    .0
+                    .iter()
+                    .map(|member| {
+                        format!("{}: {member}", member.stream)
+                    })
+                    .collect();
+                Some(Comparison::new(
+                    "equal sample counts",
+                    observed.join(", "),
+                ))
+            }
+            Self::UnknownStream { .. }
+            | Self::TooFewMembers
+            | Self::DuplicateGroup
+            | Self::MissingRecord => None,
         }
     }
 }

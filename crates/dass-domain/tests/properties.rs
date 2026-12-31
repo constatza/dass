@@ -8,11 +8,6 @@ use common::{
 };
 use dass_domain::batch::BatchLimits;
 use dass_domain::count::ByteCount;
-use dass_domain::datatype::DataType;
-use dass_domain::shape::Shape;
-use dass_domain::storage_layout::{
-    Chunking, StorageLayout, plan_layout,
-};
 use dass_domain::stream::{StreamDef, StreamMatching};
 use dass_domain::tag_output::TagOutput;
 use proptest::collection::{btree_map, vec};
@@ -44,15 +39,6 @@ fn limits() -> impl Strategy<Value = BatchLimits> {
         (MAX_ROWS * 8..1000).prop_map(|size| BatchLimits::Bytes(
             ByteCount::new(size)
         )),
-    ]
-}
-
-/// Dimensions of ordinary, extreme and empty datasets.
-fn extents() -> impl Strategy<Value = u64> {
-    prop_oneof![
-        1 => Just(0_u64),
-        8 => 1_u64..5000,
-        2 => any::<u64>(),
     ]
 }
 
@@ -158,47 +144,5 @@ proptest! {
             );
         }
         prop_assert_eq!(ranges(&plan, "a").len(), lengths.len());
-    }
-
-    #[test]
-    fn chunks_stay_within_the_extent_and_the_target(
-        dimensions in vec(extents(), 0..5),
-        target in 0_u64..10_000_000,
-    ) {
-        const WIDTH: u64 = 8;
-        let layout = plan_layout(
-            &Shape::new(dimensions.clone()),
-            DataType::F64,
-            &Chunking::TargetSize(ByteCount::new(target)),
-        )
-        .unwrap();
-
-        let chunk: Vec<u64> = match layout {
-            StorageLayout::Contiguous => {
-                prop_assert!(
-                    dimensions.is_empty() || dimensions.contains(&0)
-                );
-                return Ok(());
-            }
-            StorageLayout::Chunked(chunk) => {
-                chunk.dimensions().iter().map(|d| d.get()).collect()
-            }
-        };
-        let size = |dimensions: &[u64]| {
-            dimensions
-                .iter()
-                .try_fold(WIDTH, |size, d| size.checked_mul(*d))
-        };
-        let fits = |dimensions: &[u64]| {
-            size(dimensions).is_some_and(|size| size <= target)
-        };
-        prop_assert_eq!(chunk.len(), dimensions.len());
-        for (chunk, extent) in chunk.iter().zip(&dimensions) {
-            prop_assert!((1..=*extent).contains(chunk));
-        }
-        prop_assert!(
-            fits(&chunk) || chunk.iter().all(|length| *length == 1)
-        );
-        prop_assert!(chunk == dimensions || !fits(&dimensions));
     }
 }
