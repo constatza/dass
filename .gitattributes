@@ -1,0 +1,2 @@
+# Tests compare these files byte by byte, on Windows too.
+src/document/tests/golden/*.json text eol=lf

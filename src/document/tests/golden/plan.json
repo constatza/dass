@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "collection": "golden",
+  "roots": [
+    "/old",
+    "/new"
+  ],
+  "match_tags": [
+    "run"
+  ],
+  "order": {
+    "kind": "tags",
+    "tags": [
+      {
+        "tag": "run",
+        "direction": "descending"
+      }
+    ]
+  },
+  "batch_limits": {
+    "files": null,
+    "bytes": 100
+  },
+  "source_check": "metadata",
+  "estimated_output_bytes": 348,
+  "estimated_active_memory_bytes": 3124,
+  "alignment": [],
+  "records": [
+    {
+      "run": "9007199254740993"
+    },
+    {
+      "run": "7"
+    }
+  ],
+  "streams": [
+    {
+      "name": "array",
+      "join": "exact",
+      "tags": {
+        "dose": "decimal",
+        "run": "unsigned"
+      },
+      "output": {
+        "kind": "array",
+        "dataset": "/data/array",
+        "operation": {
+          "kind": "concatenate",
+          "axis": 0
+        },
+        "shape": [
+          4,
+          2
+        ],
+        "datatype": "f64",
+        "chunks": [
+          2,
+          2
+        ],
+        "deflate": 4
+      },
+      "companion_tags": true,
+      "batches": [
+        {
+          "loaded_bytes": 64,
+          "sources": [
+            {
+              "source": {
+                "root": 1,
+                "path": "x/run 007.npy"
+              },
+              "record": 0,
+              "start": 0,
+              "end": 1
+            }
+          ]
+        },
+        {
+          "loaded_bytes": 64,
+          "sources": [
+            {
+              "source": {
+                "root": 0,
+                "path": "x/run 007.npy"
+              },
+              "record": 1,
+              "start": 1,
+              "end": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "table",
+      "join": "left",
+      "tags": {
+        "dose": "decimal",
+        "run": "unsigned"
+      },
+      "output": {
+        "kind": "table",
+        "table": "t",
+        "rows": 4,
+        "columns": [
+          {
+            "name": "id",
+            "datatype": "i64",
+            "nullable": false
+          },
+          {
+            "name": "note",
+            "datatype": "string",
+            "nullable": true
+          }
+        ]
+      },
+      "companion_tags": true,
+      "batches": [
+        {
+          "loaded_bytes": 64,
+          "sources": [
+            {
+              "source": {
+                "root": 0,
+                "path": "α 7.csv"
+              },
+              "record": 1,
+              "start": 0,
+              "end": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unused",
+      "join": "left",
+      "tags": {
+        "dose": "decimal",
+        "run": "unsigned"
+      },
+      "output": null,
+      "companion_tags": false,
+      "batches": []
+    }
+  ],
+  "warnings": [
+    {
+      "severity": "warning",
+      "code": "record-gap",
+      "collection": "golden",
+      "stream": "table",
+      "group": null,
+      "tags": {
+        "run": "9007199254740993"
+      },
+      "key": null,
+      "paths": [],
+      "staging": null,
+      "expected": null,
+      "observed": null,
+      "message": "Missing tags (run=9007199254740993) from stream \"table\".",
+      "note": null
+    },
+    {
+      "severity": "warning",
+      "code": "stream-absent",
+      "collection": "golden",
+      "stream": "unused",
+      "group": null,
+      "tags": null,
+      "key": null,
+      "paths": [],
+      "staging": null,
+      "expected": null,
+      "observed": null,
+      "message": "No accepted sources in stream \"unused\".",
+      "note": null
+    }
+  ]
+}
