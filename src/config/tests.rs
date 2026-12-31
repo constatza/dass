@@ -1190,6 +1190,11 @@ fn repeated_names_are_refused_instead_of_ignored() {
 
 #[test]
 fn places_need_a_name() {
+    // The path is shown as the system writes it.
+    let nameless = format!(
+        "`collection.output`: output path {:?} does not name a directory",
+        Path::new("/work").join(".."),
+    );
     assert_refused(&[
         (
             "roots = [\"data\"]",
@@ -1201,11 +1206,7 @@ fn places_need_a_name() {
             "output = \"\"",
             "`collection.output`: \"\" is not a path",
         ),
-        (
-            "output = \"collected\"",
-            "output = \"..\"",
-            "`collection.output`: output path \"/work/..\" does not name a directory",
-        ),
+        ("output = \"collected\"", "output = \"..\"", &nameless),
     ]);
 }
 

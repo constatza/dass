@@ -281,15 +281,16 @@ fn brackets_inside_of_quotes_are_no_nesting() {
     }
 }
 
-/// A sparse file can have the size that its header asks for.
+/// A sparse file can have the size that its header asks for. The size is
+/// above every address space, because macOS grants 8 TiB without having them.
 #[test]
 fn memory_that_is_not_available_is_an_error() {
-    let bytes = file("'<f8'", "(1099511627776,)", &[]);
+    let bytes = file("'<f8'", "(576460752303423488,)", &[]);
     let header = widen(bytes.len());
     let mut reader = bytes.as_slice();
 
     let error =
-        describe(&mut reader, ByteCount::new(header + (8 << 40)))
+        describe(&mut reader, ByteCount::new(header + (1 << 62)))
             .unwrap()
             .load(&mut reader)
             .unwrap_err();
