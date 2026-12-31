@@ -52,6 +52,10 @@ struct FileIdentity {
     modified: SystemTime,
     #[cfg(unix)]
     inode: InodeState,
+    /// The time does not tell a copy from its original, because Windows
+    /// gives both the same one.
+    #[cfg(not(unix))]
+    handle: same_file::Handle,
 }
 
 /// What a program cannot restore after it replaced or wrote a file.
@@ -112,7 +116,7 @@ impl SourceFile {
         };
         Ok(Self {
             length: ByteCount::new(metadata.len()),
-            identity: FileIdentity::new(&metadata)?,
+            identity: FileIdentity::new(&file, &metadata)?,
             file,
             observation,
             progress: Progress::Reading,
@@ -277,7 +281,9 @@ impl ObservedFile {
     /// time. What stays unnoticed is another file that `path` led to for a
     /// moment, because a directory or a link on the way was exchanged and
     /// put back, and, where the file system keeps coarse times, a file
-    /// that was rewritten twice within one step of its clock.
+    /// that was rewritten twice within one step of its clock. Systems
+    /// other than Unix also hide a file that was rewritten in place and then
+    /// given its former modification time.
     ///
     /// # Errors
     ///
@@ -324,13 +330,24 @@ impl ObservedFile {
 }
 
 impl FileIdentity {
-    /// Take from `metadata` what tells one version of a file from another.
+    /// Take from the open `file` and its `metadata` what tells one version of
+    /// a file from another.
     ///
     /// # Errors
     ///
     /// Returns [`SourceFileError::Unavailable`] when the system keeps no
-    /// modification times.
-    fn new(metadata: &Metadata) -> Result<Self, SourceFileError> {
+    /// modification times or cannot say which file this is.
+    #[cfg_attr(
+        unix,
+        expect(
+            unused_variables,
+            reason = "the metadata of Unix systems name the file"
+        )
+    )]
+    fn new(
+        file: &File,
+        metadata: &Metadata,
+    ) -> Result<Self, SourceFileError> {
         Ok(Self {
             length: metadata.len(),
             modified: metadata
@@ -342,6 +359,11 @@ impl FileIdentity {
                 number: metadata.ino(),
                 changed: (metadata.ctime(), metadata.ctime_nsec()),
             },
+            #[cfg(not(unix))]
+            handle: file
+                .try_clone()
+                .and_then(same_file::Handle::from_file)
+                .map_err(SourceFileError::Unavailable)?,
         })
     }
 }
@@ -608,7 +630,6 @@ mod tests {
     }
 
     /// Equal size and modification time do not make two files the same.
-    #[cfg(unix)]
     #[test]
     fn a_copy_with_the_same_times_is_another_file() {
         let (_directory, path) = file();
