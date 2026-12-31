@@ -13,9 +13,8 @@ use dass::discovery::{
     SkippedEntries, WalkPolicy, discover,
 };
 use dass::domain::diagnostic::Diagnostic;
-use dass::domain::manifest::{Candidate, Manifest, RejectionReason};
+use dass::domain::manifest::{Candidate, Manifest};
 use dass::domain::schema::TagSpec;
-use dass::domain::source_path::SourcePath;
 use dass::domain::source_root::SourceRoots;
 use nonempty::NonEmpty;
 use tempfile::TempDir;
@@ -234,6 +233,8 @@ fn skipped_entries_keep_their_paths() {
     use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
 
+    use dass::domain::source_path::SourcePath;
+
     let root = TempDir::new().unwrap();
     create(root.path(), &["f1.csv", "sub/f2.csv"]);
     for link in ["f4.csv", "sub/f3.csv"] {
@@ -270,6 +271,8 @@ fn skipped_entries_keep_their_paths() {
 fn name_that_is_not_unicode_is_rejected() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
+
+    use dass::domain::manifest::RejectionReason;
 
     let root = TempDir::new().unwrap();
     let name = OsStr::from_bytes(b"f\xff.csv");

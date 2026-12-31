@@ -489,6 +489,10 @@ fn sync_directory(directory: &Path) -> Result<(), WriteError> {
 
 /// Other systems offer no way to do this and need none.
 #[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "callers handle the failure that Unix systems can report"
+)]
 fn sync_directory(_: &Path) -> Result<(), WriteError> {
     Ok(())
 }

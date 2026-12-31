@@ -409,17 +409,16 @@ fn only_a_small_regular_file_is_read_as_the_record() {
             .set_len((64 << 20) + 1)
             .unwrap();
     });
-    let mut cases = vec![
+    #[cfg(unix)]
+    let socket = replaced(|path| {
+        std::os::unix::net::UnixListener::bind(path).unwrap();
+    });
+    let cases = [
         (folder, "it is no regular file"),
         (large, "it is larger than 67108864 bytes"),
+        #[cfg(unix)]
+        (socket, "it is no regular file"),
     ];
-    #[cfg(unix)]
-    cases.push((
-        replaced(|path| {
-            std::os::unix::net::UnixListener::bind(path).unwrap();
-        }),
-        "it is no regular file",
-    ));
     for ((message, code), expected) in cases {
         assert_eq!(code, "document-malformed");
         assert!(message.contains("collection.json: "), "{message}");
