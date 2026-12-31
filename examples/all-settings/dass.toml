@@ -1,0 +1,80 @@
+# Every setting there is. Those marked as optional can be left out.
+
+schema_version = 1
+
+[collection]
+name = "all-settings"
+roots = ["data"]                 # one or more directories to search
+output = "collected"             # must not exist yet
+match_tags = ["sample"]          # files with equal tags form one record
+source_check = "hash"            # optional: how a changed file is noticed
+                                 #   "metadata": size and time, the default
+                                 #   "hash": the content, which is read once more,
+                                 #     and for HDF5 several times
+                                 #   "none": not at all
+
+[discovery]                      # optional: how the roots are searched
+max_depth = 3                    # 1 is the root alone; default: no limit
+hidden = "skip"                  # the default, or "include"
+links = "skip"                   # the default, or "follow"
+
+[batch]                          # one of the two, or both
+max_files = 16                   # files in memory at the same time
+max_bytes = 1_073_741_824        # memory for them; a larger file is refused
+# How many of them are read at once is no setting, because it does not change
+# the result. It is an option: dass collect --workers 8 dass.toml
+
+[order]                          # the order of the records in the output
+tags = [{ tag = "sample", direction = "descending" }]
+# or every record by name:
+# records = [{ sample = "2" }, { sample = "1" }]
+
+[alignment]                      # optional: any number of groups of streams
+rows = ["readings", "spectra"]   # with equally many rows in each record
+
+# A table from text files.
+[streams.readings]
+include = ["**/readings-*.txt"]  # `*` stays in a directory, `**` does not
+exclude = ["old/**"]             # optional
+pattern = "lab/readings-{sample}.txt"
+tags = { sample = { type = "unsigned", digits = 3 } }
+                                 # types: unsigned, signed, decimal, string
+                                 # digits: optional, exactly so many
+join = "exact"                   # optional: what happens to a record of this
+                                 # stream if an "exact" or "inner" one lacks it
+                                 #   "exact": that is an error, the default
+                                 #   "inner": the record is dropped
+                                 #   "left": the same, and this stream itself
+                                 #     may lack any record
+operation = { kind = "concatenate", axis = 0 }     # tables allow no other
+output = { parquet = { table = "readings" } }
+tag_output = "companion"         # optional: the tags of each row as a table
+                                 # of its own; default: "disabled"
+
+[streams.readings.format.txt]    # or csv, which needs no delimiter
+delimiter = ";"
+header = false                   # whether the first line has the names
+# types: bool, i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, string
+columns = [
+    { name = "time", type = "f64" },
+    { name = "count", type = "i64", nullable = true },
+    { name = "note", type = "string", nullable = true },
+]                                # or, with a header, one type for all:
+                                 # every_column = { type = "f64" }
+select = ["time", "count"]       # optional: the columns to keep
+comment = "#"                    # optional: lines to skip
+nulls = ["NA"]                   # optional: means "no value", like nothing
+
+# An array from NPY files.
+[streams.spectra]
+include = ["lab/spectrum-*.npy"]
+pattern = "lab/spectrum-{sample}.npy"
+tags = { sample = { type = "unsigned", digits = 3 } }
+format = "npy"                   # or { hdf5 = { dataset = "/x" } }
+operation = { kind = "concatenate", axis = 0 }     # or stack, on axis 0
+datatype = "f64"                 # optional: convert, if nothing is lost
+
+[streams.spectra.output.hdf5]
+dataset = "/data/spectra"
+chunk_shape = [2, 4]             # optional; or chunk_bytes = 1_048_576
+compression = { deflate = 4 }    # optional: 1 to 9; default: "none"

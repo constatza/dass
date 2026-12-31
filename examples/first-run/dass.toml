@@ -1,0 +1,21 @@
+schema_version = 1
+
+[collection]
+name = "first-run"
+roots = ["data"]              # the directories with your files
+output = "collected"          # the directory that is created
+match_tags = ["run"]          # what tells one measurement from another
+
+[batch]
+max_files = 16                # how many files are in memory at the same time
+
+[order]
+tags = [{ tag = "run" }]      # sort by the number of the run
+
+[streams.temperature]
+include = ["run-*.csv"]       # which files belong here
+pattern = "run-{run}.csv"     # where the tag is in the name of a file
+tags = { run = "unsigned" }   # the tag is a number: 2 comes before 10
+format = { csv = { header = true, every_column = { type = "f64" } } }
+operation = { kind = "concatenate", axis = 0 }     # one file below the other
+output = { parquet = { table = "temperature" } }
