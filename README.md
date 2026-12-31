@@ -305,8 +305,8 @@ hold every decimal exactly.
   file, or 550 MiB of a large NPY file. This was with one worker, other programs
   may have been running, and the system had these files in memory already. If they have to come from a slow disk first,
   it takes longer.
-- It was tried on Linux. It is written for macOS and Windows as well, but nobody
-  has reported a run there yet.
+- Its tests pass on Linux, macOS and Windows. The speed was measured on Linux
+  only.
 
 This is version 0.1. The configuration file and the JSON output have a version
 number of their own, `schema_version`. The Rust library behind the program can
